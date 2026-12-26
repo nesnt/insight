@@ -546,20 +546,6 @@ export function Dashboard() {
                           Alasan: {currentReason}
                         </p>
 
-                        <div className="rounded-control border border-line bg-surface px-3 py-2 text-xs font-mono text-ink-muted flex flex-wrap items-center justify-between gap-2">
-                          <span>
-                            Keluaran Token AI (Sesi Ini):{" "}
-                            <strong className="text-ink tabular-nums">
-                              {sessionTokenUsage.completionTokens}
-                            </strong>{" "}
-                            token
-                          </span>
-                          <span className="tabular-nums">
-                            Input: {sessionTokenUsage.promptTokens} | Total:{" "}
-                            {sessionTokenUsage.totalTokens} ({sessionTokenUsage.requestCount}x panggilan AI)
-                          </span>
-                        </div>
-
                         {currentStatus === "distracted" && (
                           <div className="pt-2 border-t border-line space-y-2">
                             <div className="flex items-center justify-between text-xs">
@@ -1021,6 +1007,20 @@ export function Dashboard() {
                 <p className="mt-1 text-sm sm:text-base text-ink-muted">
                   Kunci API disimpan secara lokal lewat Tauri Store (bukan SQLite) dan dipanggil lewat jalur HTTP bebas CORS. Tanpa API Key, aplikasi tetap bekerja memakai Layer 1 dan heuristik kata kunci lokal.
                 </p>
+              </div>
+
+              <div className="rounded-panel border border-line bg-surface px-4 py-3 text-xs font-mono text-ink-muted flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Keluaran Token AI (Sesi Ini):{" "}
+                  <strong className="text-ink tabular-nums">
+                    {sessionTokenUsage.completionTokens}
+                  </strong>{" "}
+                  token
+                </span>
+                <span className="tabular-nums">
+                  Input: {sessionTokenUsage.promptTokens} | Total:{" "}
+                  {sessionTokenUsage.totalTokens} ({sessionTokenUsage.requestCount}x panggilan AI)
+                </span>
               </div>
 
               <form
