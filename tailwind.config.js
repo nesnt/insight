@@ -1,46 +1,22 @@
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
-  darkMode: ["selector", '[data-theme="dark"]'],
+  darkMode: "class",
   theme: {
     extend: {
       fontFamily: {
-        serif: ["Georgia", "Cambria", '"Times New Roman"', "serif"],
-        sans: ['"Segoe UI"', "system-ui", "-apple-system", "sans-serif"],
-        mono: ['"Cascadia Mono"', "Consolas", '"Courier New"', "monospace"],
+        display: ['"Bricolage Grotesque"', "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: ['"DM Sans"', "ui-sans-serif", "system-ui", "sans-serif"],
+        mono: ['"JetBrains Mono"', "ui-monospace", "SFMono-Regular", "monospace"],
       },
-      colors: {
-        canvas: "var(--bg-canvas)",
-        surface: "var(--bg-surface)",
-        subtle: "var(--bg-subtle)",
-        ink: {
-          DEFAULT: "var(--text-primary)",
-          muted: "var(--text-secondary)",
-        },
-        line: {
-          DEFAULT: "var(--border-control)",
-          soft: "var(--border-subtle)",
-        },
-        accent: {
-          DEFAULT: "var(--accent-bg)",
-          fg: "var(--accent-fg)",
-          hover: "var(--accent-hover)",
-        },
-        focus: {
-          ink: "var(--focus-ink)",
-          bg: "var(--focus-bg)",
-          border: "var(--focus-border)",
-        },
-        drift: {
-          ink: "var(--drift-ink)",
-          bg: "var(--drift-bg)",
-          border: "var(--drift-border)",
-        },
+      spacing: {
+        4.5: "1.125rem",
       },
-      borderRadius: {
-        control: "6px",
-        panel: "10px",
-        float: "14px",
+      boxShadow: {
+        xs: "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+      },
+      backdropBlur: {
+        xs: "2px",
       },
     },
   },

@@ -17,8 +17,8 @@ fn position_overlay_bottom_right(app: &tauri::AppHandle) {
         if let Ok(Some(monitor)) = overlay.primary_monitor() {
             let screen = monitor.size();
             let scale = monitor.scale_factor();
-            let win_w = (360.0 * scale).round() as i32;
-            let win_h = (290.0 * scale).round() as i32;
+            let win_w = (364.0 * scale).round() as i32;
+            let win_h = (430.0 * scale).round() as i32;
             let margin_x = (24.0 * scale).round() as i32;
             let margin_y = (64.0 * scale).round() as i32;
             let x = (screen.width as i32 - win_w - margin_x).max(16);

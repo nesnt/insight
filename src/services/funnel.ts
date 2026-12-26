@@ -1,265 +1,212 @@
 import type {
-  ActiveWindowSample,
-  AiSettings,
-  FilterRule,
-  FocusStatus,
-} from "../types";
+  AppSettings,
+  FunnelCacheEntry,
+  FunnelDecision,
+  PomodoroPhase,
+  RuleItem,
+  TempAllowEntry,
+  WindowSample,
+} from "../types/lensa";
+import {
+  buildCacheKey,
+  evaluateLayer1Only,
+  evaluateWindowContext,
+  GENERIC_AMBIGUOUS_TITLES,
+} from "../engine/funnel";
 import { evaluateWithAi } from "./aiClient";
-import { getCachedAiVerdict, setCachedAiVerdict } from "./db";
+import { persistFunnelCacheEntry } from "./db";
 import { captureScreenInRam, isTauriRuntime } from "./tauriBridge";
 
-export interface FunnelEvaluation {
-  status: FocusStatus;
-  reason: string;
-  assistantReply: string;
-  layerUsed: 1 | 2 | 3;
-  fromCache?: boolean;
-  errorNotice?: string;
-  tokenUsage?: {
-    promptTokens: number;
-    completionTokens: number;
-    totalTokens: number;
-  };
-}
+let lastRamScreenHash: string | null = null;
+let lastRamVisualDecision: FunnelDecision | null = null;
 
-const BUILTIN_PRIVACY_KEYWORDS = [
-  "incognito",
-  "inprivate",
-  "private browsing",
-  "bitwarden",
-  "1password",
-  "keepass",
-  "password",
-  "kata sandi",
-  "otp",
-  "internet banking",
-  "klikbca",
-  "livin",
-];
+/**
+ * Full 3-Layer Funnel integrating Layer 1 (0 ms rules/privacy/cache),
+ * Layer 2 (real LLM structured JSON or local heuristic fallback),
+ * and Layer 3 (RAM 1024px JPEG + 8x8 perceptual hash via Rust xcap).
+ */
+export async function evaluateWindowWithBackendFunnel(params: {
+  target: string;
+  windowSample: WindowSample;
+  rules: RuleItem[];
+  cache: Map<string, FunnelCacheEntry>;
+  tempAllows: TempAllowEntry[];
+  recentHistoryTitles: string[];
+  settings: AppSettings;
+  pomodoroPhase: PomodoroPhase;
+  seenVisualHashes: Set<string>;
+}): Promise<FunnelDecision> {
+  const {
+    target,
+    windowSample,
+    cache,
+    recentHistoryTitles,
+    settings,
+    seenVisualHashes,
+  } = params;
 
-const GENERIC_WINDOW_TITLES = new Set([
-  "youtube",
-  "new tab",
-  "tab baru",
-  "google chrome",
-  "mozilla firefox",
-  "microsoft edge",
-  "brave",
-  "x",
-  "home / x",
-  "discord",
-]);
-
-const CACHE_TTL_MS = 20 * 60 * 1000;
-
-let lastScreenHash: string | null = null;
-let lastVisualVerdict: FunnelEvaluation | null = null;
-
-function buildCacheKey(goal: string, appName: string, title: string): string {
-  const raw = `${goal.trim().toLowerCase()}||${appName
-    .trim()
-    .toLowerCase()}||${title.trim().toLowerCase()}`;
-  let hash = 2166136261;
-  for (let i = 0; i < raw.length; i++) {
-    hash ^= raw.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `ck_${(hash >>> 0).toString(16)}`;
-}
-
-function matchesRule(
-  sample: ActiveWindowSample,
-  rule: FilterRule,
-  nowMs: number
-): boolean {
-  if (rule.isTemporary && rule.expiresAt && rule.expiresAt < nowMs) {
-    return false;
-  }
-  const needle = rule.pattern.trim().toLowerCase();
-  if (!needle) return false;
-  return (
-    sample.appName.toLowerCase().includes(needle) ||
-    sample.windowTitle.toLowerCase().includes(needle)
-  );
-}
-
-export async function runSmartContextFunnel(params: {
-  sample: ActiveWindowSample;
-  sessionGoal: string;
-  rules: FilterRule[];
-  settings: AiSettings;
-  recentHistory: string[];
-}): Promise<FunnelEvaluation> {
-  const { sample, sessionGoal, rules, settings, recentHistory } = params;
-  const now = Date.now();
-  const combinedLower = `${sample.appName} ${sample.windowTitle}`.toLowerCase();
-
-  // Layer 1A: Privacy Bypass (highest priority, zero data leaves RAM/local)
-  const hitPrivacyRule = rules.find(
-    (r) => r.ruleType === "privacy_ignore" && matchesRule(sample, r, now)
-  );
-  const hitBuiltinPrivacy = BUILTIN_PRIVACY_KEYWORDS.find((kw) =>
-    combinedLower.includes(kw)
-  );
-  if (hitPrivacyRule || hitBuiltinPrivacy) {
-    const label = hitPrivacyRule?.pattern ?? hitBuiltinPrivacy ?? "layar sensitif";
-    return {
-      status: "privacy_paused",
-      reason: `Jeda privasi otomatis aktif karena mendeteksi kata kunci "${label}". Tidak ada data dikirim ke AI.`,
-      assistantReply: "Mode privasi aktif. Pelacakan dijeda sementara.",
-      layerUsed: 1,
-    };
+  // Layer 1 synchronous check (0 ms, 0 tokens)
+  const layer1 = evaluateLayer1Only(params);
+  if (layer1) {
+    return layer1;
   }
 
-  // Layer 1B: Temporary 15-min Whitelist & Hard Whitelist
-  const hitWhitelist = rules.find(
-    (r) => r.ruleType === "whitelist" && matchesRule(sample, r, now)
-  );
-  if (hitWhitelist) {
-    return {
-      status: "focused",
-      reason: hitWhitelist.isTemporary
-        ? `Diizinkan sementara selama 15 menit (${hitWhitelist.pattern}).`
-        : `Masuk daftar aplikasi kerja (${hitWhitelist.pattern}).`,
-      assistantReply: "Selamat melanjutkan pekerjaan.",
-      layerUsed: 1,
-    };
+  const canCallLiveAi =
+    !settings.useLocalHeuristicFallback &&
+    (settings.aiProvider === "ollama" || Boolean(settings.apiKey.trim()));
+
+  if (!canCallLiveAi) {
+    const localDecision = evaluateWindowContext(params);
+    const cacheKey = buildCacheKey(target, windowSample.appName, windowSample.windowTitle);
+    const entry = cache.get(cacheKey);
+    if (entry) {
+      void persistFunnelCacheEntry(entry);
+    }
+    return localDecision;
   }
 
-  // Layer 1C: Hard Blacklist
-  const hitBlacklist = rules.find(
-    (r) => r.ruleType === "blacklist" && matchesRule(sample, r, now)
-  );
-  if (hitBlacklist) {
-    return {
-      status: "distracted",
-      reason: `Masuk daftar blokir distraksi (${hitBlacklist.pattern}).`,
-      assistantReply: `Aplikasi ${sample.appName} ada di daftar distraksi. Siap kembali ke "${sessionGoal}"?`,
-      layerUsed: 1,
-    };
-  }
+  const startedAt = performance.now();
+  const cacheKey = buildCacheKey(target, windowSample.appName, windowSample.windowTitle);
 
-  // Layer 1D: Local SQLite/Memory Cache (Alt+Tab 0 ms)
-  const cacheKey = buildCacheKey(sessionGoal, sample.appName, sample.windowTitle);
-  const cached = await getCachedAiVerdict(cacheKey);
-  if (cached) {
-    return {
-      status: cached.status,
-      reason: `${cached.reason} (Cache lokal)`,
-      assistantReply: cached.assistantReply,
-      layerUsed: 1,
-      fromCache: true,
-    };
-  }
-
-  // Layer 2: Text-First Context Check
   try {
     const layer2 = await evaluateWithAi(
       {
-        sessionGoal,
-        appName: sample.appName,
-        windowTitle: sample.windowTitle,
-        recentHistory,
+        sessionGoal: target,
+        appName: windowSample.appName,
+        windowTitle: windowSample.windowTitle,
+        recentHistory: recentHistoryTitles,
       },
       settings
     );
 
-    const normalizedTitle = sample.windowTitle.trim().toLowerCase();
-    const isGenericTitle = GENERIC_WINDOW_TITLES.has(normalizedTitle);
+    const normalizedTitle = windowSample.windowTitle.trim().toLowerCase();
+    const isGenericTitle =
+      GENERIC_AMBIGUOUS_TITLES.has(normalizedTitle) || normalizedTitle.length <= 8;
+
     const shouldEscalateToLayer3 =
-      settings.enableVisualLayer3 &&
+      settings.enableLayer3Visual &&
       isTauriRuntime() &&
-      (layer2.needs_screenshot || layer2.status === "ambiguous" || isGenericTitle) &&
-      (settings.provider === "ollama" || Boolean(settings.apiKey.trim()));
+      (layer2.needs_screenshot || layer2.status === "ambiguous" || isGenericTitle);
 
     if (shouldEscalateToLayer3) {
-      // Layer 3: Visual Fallback in RAM with 8x8 Perceptual Image Diff
       const shot = await captureScreenInRam();
-      if (shot.perceptualHash === lastScreenHash && lastVisualVerdict) {
+      seenVisualHashes.add(shot.perceptualHash);
+
+      if (shot.perceptualHash === lastRamScreenHash && lastRamVisualDecision) {
+        const elapsedReuse = Math.max(1, Math.round(performance.now() - startedAt));
         return {
-          ...lastVisualVerdict,
-          reason: `${lastVisualVerdict.reason} (Layar identik, lewati kirim ulang gambar)`,
+          ...lastRamVisualDecision,
+          layerLabel: "Layer 3 · Visual (pHash Cache)",
+          reason: `Layer 3 RAM (pHash 8x8 cocok: ${shot.perceptualHash.slice(0, 8)}): layar identik tidak dikirim ulang.`,
+          latencyMs: elapsedReuse,
+          usedAI: false,
+          inputTokens: layer2.tokenUsage?.promptTokens ?? 0,
+          outputTokens: layer2.tokenUsage?.completionTokens ?? 0,
+          pHashReused: true,
         };
       }
 
       const layer3 = await evaluateWithAi(
         {
-          sessionGoal,
-          appName: sample.appName,
-          windowTitle: sample.windowTitle,
-          recentHistory,
+          sessionGoal: target,
+          appName: windowSample.appName,
+          windowTitle: windowSample.windowTitle,
+          recentHistory: recentHistoryTitles,
           screenshotBase64Jpeg: shot.base64Jpeg,
         },
         settings
       );
 
-      const finalStatus: FocusStatus =
-        layer3.status === "ambiguous" ? "focused" : layer3.status;
-      const sumTokens = (
-        a?: { promptTokens: number; completionTokens: number; totalTokens: number },
-        b?: { promptTokens: number; completionTokens: number; totalTokens: number }
-      ) =>
-        a || b
-          ? {
-              promptTokens: (a?.promptTokens ?? 0) + (b?.promptTokens ?? 0),
-              completionTokens:
-                (a?.completionTokens ?? 0) + (b?.completionTokens ?? 0),
-              totalTokens: (a?.totalTokens ?? 0) + (b?.totalTokens ?? 0),
-            }
-          : undefined;
+      const elapsedL3 = Math.max(1, Math.round(performance.now() - startedAt));
+      const classification: "focus" | "distraction" =
+        layer3.status === "distracted" ? "distraction" : "focus";
 
-      const verdict: FunnelEvaluation = {
-        status: finalStatus,
-        reason: layer3.reason,
-        assistantReply: layer3.assistant_reply,
-        layerUsed: 3,
-        tokenUsage: sumTokens(layer2.tokenUsage, layer3.tokenUsage),
+      const inputTokens =
+        (layer2.tokenUsage?.promptTokens ?? 0) +
+        (layer3.tokenUsage?.promptTokens ?? 0);
+      const outputTokens =
+        (layer2.tokenUsage?.completionTokens ?? 0) +
+        (layer3.tokenUsage?.completionTokens ?? 0);
+
+      const reminderMessage =
+        classification === "distraction" ? layer3.assistant_reply : "";
+
+      const decision: FunnelDecision = {
+        classification,
+        layer: "L3_VISUAL",
+        layerBadge: "L3",
+        layerLabel: "Layer 3 · Visual Fallback RAM",
+        reason: `${layer3.reason} (pHash ${shot.perceptualHash.slice(0, 8)})`,
+        reminderMessage,
+        latencyMs: elapsedL3,
+        usedAI: true,
+        inputTokens,
+        outputTokens,
+        cacheHit: false,
+        pHashReused: false,
       };
 
-      lastScreenHash = shot.perceptualHash;
-      lastVisualVerdict = verdict;
+      lastRamScreenHash = shot.perceptualHash;
+      lastRamVisualDecision = decision;
 
-      if (finalStatus === "focused" || finalStatus === "distracted") {
-        await setCachedAiVerdict({
-          cacheKey,
-          status: finalStatus,
-          reason: verdict.reason,
-          assistantReply: verdict.assistantReply,
-          expiresAt: now + CACHE_TTL_MS,
-        });
-      }
-      return verdict;
+      const cacheEntry: FunnelCacheEntry = {
+        key: cacheKey,
+        classification,
+        reason: decision.reason,
+        sourceLayer: "L3_VISUAL",
+        reminderMessage,
+        cachedAtMs: Date.now(),
+      };
+      cache.set(cacheKey, cacheEntry);
+      await persistFunnelCacheEntry(cacheEntry);
+
+      return decision;
     }
 
-    const finalLayer2Status: FocusStatus =
-      layer2.status === "ambiguous" ? "ambiguous" : layer2.status;
+    const elapsedL2 = Math.max(1, Math.round(performance.now() - startedAt));
+    const classification: "focus" | "distraction" =
+      layer2.status === "distracted" ? "distraction" : "focus";
+    const reminderMessage =
+      classification === "distraction" ? layer2.assistant_reply : "";
 
-    if (finalLayer2Status === "focused" || finalLayer2Status === "distracted") {
-      await setCachedAiVerdict({
-        cacheKey,
-        status: finalLayer2Status,
-        reason: layer2.reason,
-        assistantReply: layer2.assistant_reply,
-        expiresAt: now + CACHE_TTL_MS,
-      });
-    }
-
-    return {
-      status: finalLayer2Status,
+    const decision: FunnelDecision = {
+      classification,
+      layer: "L2_TEXT",
+      layerBadge: "L2",
+      layerLabel: "Layer 2 · Evaluasi Teks AI",
       reason: layer2.reason,
-      assistantReply: layer2.assistant_reply,
-      layerUsed: 2,
-      tokenUsage: layer2.tokenUsage,
+      reminderMessage,
+      latencyMs: elapsedL2,
+      usedAI: true,
+      inputTokens: layer2.tokenUsage?.promptTokens ?? 0,
+      outputTokens: layer2.tokenUsage?.completionTokens ?? 0,
+      cacheHit: false,
     };
+
+    if (layer2.status !== "ambiguous") {
+      const cacheEntry: FunnelCacheEntry = {
+        key: cacheKey,
+        classification,
+        reason: decision.reason,
+        sourceLayer: "L2_TEXT",
+        reminderMessage,
+        cachedAtMs: Date.now(),
+      };
+      cache.set(cacheKey, cacheEntry);
+      await persistFunnelCacheEntry(cacheEntry);
+    }
+
+    return decision;
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Gagal menghubungi layanan AI.";
+    // Graceful fallback to local heuristic if AI network/API fails so tracking never stalls
+    const errMsg = err instanceof Error ? err.message : "Koneksi AI gagal";
+    const fallback = evaluateWindowContext({
+      ...params,
+      settings: { ...settings, useLocalHeuristicFallback: true },
+    });
     return {
-      status: "ambiguous",
-      reason: "Koneksi AI terkendala, menunggu pengecekan berikutnya.",
-      assistantReply: "Tetap fokus pada target sesimu.",
-      layerUsed: 2,
-      errorNotice: message,
+      ...fallback,
+      reason: `${fallback.reason} (Fallback lokal karena ${errMsg})`,
     };
   }
 }

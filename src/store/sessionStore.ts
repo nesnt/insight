@@ -1,31 +1,73 @@
 import { create } from "zustand";
 import type {
-  ActiveWindowSample,
-  ActivityLogEntry,
-  AiSettings,
+  AggregatedLogEntry,
+  AppSettings,
   EscalationStage,
-  FilterRule,
-  FocusSessionRecord,
-  FocusStatus,
-  RuleType,
+  FunnelCacheEntry,
+  FunnelDecision,
+  PomodoroPhase,
+  RuleCategory,
+  RuleItem,
+  SessionRecord,
+  SettingsSubTab,
+  TabId,
+  TempAllowEntry,
   ThemeMode,
-  TokenUsageSummary,
-} from "../types";
+  TokenUsage,
+  WindowSample,
+  WorkSession,
+} from "../types/lensa";
 import {
-  DEFAULT_AI_SETTINGS,
-  deleteRule as dbDeleteRule,
-  loadAiSettings,
-  loadRecentActivityLogs,
+  DEFAULT_RULES,
+  DEFAULT_SETTINGS,
+  DEFAULT_TARGET,
+  INITIAL_AGGREGATED_LOGS,
+  INITIAL_SAVED_SESSIONS,
+  INITIAL_WORK_SESSIONS,
+  SIMULATOR_WINDOWS,
+} from "../data/seed";
+import {
+  buildWindowKey,
+  computeEscalationState,
+  EscalationComputation,
+  evaluateWindowContext,
+  mapOsWindowToSample,
+  TEMP_ALLOW_TTL_MS,
+  upsertAggregatedLog,
+} from "../engine/funnel";
+import {
+  addTaskToSession,
+  createWorkSession,
+  deleteTaskFromSession,
+  deleteWorkSession,
+  getActiveWorkSession,
+  setCurrentTaskInSession,
+  toggleTaskInSession,
+  updateWorkSessionTitle,
+} from "../engine/sessions";
+import {
+  clearPersistentFunnelCache,
+  deleteRuleById,
+  deleteSavedSessionRecord,
+  insertSavedSessionRecord,
+  loadActiveWorkSessionId,
+  loadAggregatedLogs,
+  loadAppSettings,
+  loadPersistentFunnelCache,
   loadRules,
-  loadSessions,
+  loadSavedSessionRecords,
   loadThemePreference,
-  saveAiSettings,
-  saveRule as dbSaveRule,
+  loadTokenUsage,
+  loadWorkSessions,
+  saveActiveWorkSessionId,
+  saveAggregatedLogs,
+  saveAppSettings,
   saveThemePreference,
-  upsertActivityLog,
-  upsertSessionRecord,
+  saveTokenUsage,
+  saveWorkSessions,
+  upsertRule,
 } from "../services/db";
-import { runSmartContextFunnel } from "../services/funnel";
+import { evaluateWindowWithBackendFunnel } from "../services/funnel";
 import {
   closeDistractingAppOnOs,
   emitCrossWindow,
@@ -35,193 +77,354 @@ import {
   listenCrossWindow,
   setOverlayCursorInteractive,
 } from "../services/tauriBridge";
+import type { ActiveWindowSample } from "../types";
 
-export interface SyncedSnapshot {
+export interface SyncedOverlaySnapshot {
   theme: ThemeMode;
-  activeSession: FocusSessionRecord | null;
-  currentWindow: ActiveWindowSample | null;
-  currentStatus: FocusStatus;
-  currentReason: string;
-  assistantReply: string;
-  lastLayerUsed: 1 | 2 | 3;
-  continuousDistractedSeconds: number;
-  escalationStage: EscalationStage;
-  isEvaluatingAi: boolean;
-  sessionTokenUsage: TokenUsageSummary;
-  gracePeriodSeconds: number;
-  enableStage3Dimming: boolean;
+  target: string;
+  activeWindow: WindowSample;
+  decision: FunnelDecision;
+  escalation: EscalationComputation;
+  pomodoroPhase: PomodoroPhase;
+  pomodoroRemainingSec: number;
+  enableStage3Border: boolean;
+  enableStage3AutoClose: boolean;
+  stageOverride: EscalationStage | null;
+  overlayVisible: boolean;
 }
 
 type OverlayCommand =
-  | { type: "acknowledge_return" }
-  | { type: "whitelist_15m" }
+  | { type: "return_to_work" }
+  | { type: "allow_15m" }
   | { type: "close_app" }
+  | { type: "dismiss_card" }
   | { type: "open_dashboard" }
   | { type: "request_snapshot" };
 
-interface SessionStoreState {
-  isHydrated: boolean;
-  isLoadingData: boolean;
-  errorMessage: string | null;
-  theme: ThemeMode;
-  activeSession: FocusSessionRecord | null;
-  pastSessions: FocusSessionRecord[];
-  activityLogs: ActivityLogEntry[];
-  rules: FilterRule[];
-  settings: AiSettings;
-
-  currentWindow: ActiveWindowSample | null;
-  currentStatus: FocusStatus;
-  currentReason: string;
-  assistantReply: string;
-  lastLayerUsed: 1 | 2 | 3;
-  continuousDistractedSeconds: number;
-  escalationStage: EscalationStage;
-  isEvaluatingAi: boolean;
-  sessionTokenUsage: TokenUsageSummary;
-
-  hydrate: (role: "main" | "overlay") => Promise<() => void>;
-  setTheme: (theme: ThemeMode) => Promise<void>;
-  toggleTheme: () => Promise<void>;
-  clearError: () => void;
-
-  startSession: (goalText: string) => Promise<void>;
-  stopSession: () => Promise<void>;
-
-  ingestWindowSample: (sample: ActiveWindowSample) => Promise<void>;
-  tickOneSecond: () => Promise<void>;
-
-  addRule: (pattern: string, ruleType: RuleType) => Promise<void>;
-  removeRule: (ruleId: string) => Promise<void>;
-  whitelistCurrentWindow15Min: () => Promise<void>;
-  acknowledgeReturnToWork: () => Promise<void>;
-  closeCurrentDistractingApp: () => Promise<void>;
-  updateSettings: (next: AiSettings) => Promise<void>;
-  fastForwardDistractionForTest: (seconds: number) => void;
-  sendOverlayAction: (cmd: OverlayCommand) => Promise<void>;
+function getNowHHMM(): string {
+  const d = new Date();
+  return `${d.getHours().toString().padStart(2, "0")}:${d
+    .getMinutes()
+    .toString()
+    .padStart(2, "0")}`;
 }
 
-export function computeEscalationStage(
-  distractedSeconds: number,
-  graceSeconds: number
-): EscalationStage {
-  const stage1Threshold = Math.max(graceSeconds, 0);
-  if (distractedSeconds < stage1Threshold) return 0;
-  if (distractedSeconds < 180) return 1;
-  if (distractedSeconds < 300) return 2;
-  return 3;
+export function getPhaseDurationSec(
+  phase: PomodoroPhase,
+  settings: AppSettings
+): number {
+  if (phase === "focus") return Math.max(1, settings.pomodoroFocusMin) * 60;
+  if (phase === "short_break") return Math.max(1, settings.pomodoroShortBreakMin) * 60;
+  return Math.max(1, settings.pomodoroLongBreakMin) * 60;
 }
 
 function applyThemeToDom(theme: ThemeMode): void {
-  if (typeof document !== "undefined") {
-    document.documentElement.setAttribute("data-theme", theme);
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  if (theme === "dark") {
+    root.classList.add("dark");
+  } else {
+    root.classList.remove("dark");
   }
 }
 
-let activeLogCursor: ActivityLogEntry | null = null;
-let ticksSinceDbFlush = 0;
-let evaluationCounter = 0;
-let autoCloseAttemptedKey: string | null = null;
+const funnelCacheMap = new Map<string, FunnelCacheEntry>();
+const seenVisualHashesSet = new Set<string>();
+let evaluationSeq = 0;
+let ticksSinceLogFlush = 0;
+let autoCloseAttemptKey: string | null = null;
+
+export interface SessionStoreState {
+  isHydrated: boolean;
+  theme: ThemeMode;
+  rules: RuleItem[];
+  settings: AppSettings;
+  sessions: SessionRecord[];
+  workSessions: WorkSession[];
+  activeSessionId: string;
+
+  activeTab: TabId;
+  settingsSubTab: SettingsSubTab;
+  mobileMenuOpen: boolean;
+  homeFullscreen: boolean;
+  overlayVisible: boolean;
+  lastActionNotice: string | null;
+
+  pomodoroPhase: PomodoroPhase;
+  pomodoroRunning: boolean;
+  pomodoroRemainingSec: number;
+  completedCycles: number;
+  sessionStartClock: string;
+
+  focusSec: number;
+  distractedSec: number;
+  privacySec: number;
+  distractedStreakSec: number;
+
+  activeWindow: WindowSample;
+  decision: FunnelDecision;
+  logs: AggregatedLogEntry[];
+  tempAllows: TempAllowEntry[];
+  stageOverride: EscalationStage | null;
+  syncedEscalation: EscalationComputation | null;
+  isEvaluatingAi: boolean;
+  tokenUsage: TokenUsage;
+
+  hydrate: (role: "main" | "overlay") => Promise<() => void>;
+  setTheme: (theme: ThemeMode) => void;
+  setActiveTab: (tab: TabId) => void;
+  setSettingsSubTab: (subTab: SettingsSubTab) => void;
+  setMobileMenuOpen: (open: boolean) => void;
+  setHomeFullscreen: (fullscreen: boolean) => void;
+  toggleOverlayVisible: () => void;
+
+  applyTarget: (nextTarget: string) => void;
+  selectActiveSession: (sessionId: string) => void;
+  createNewWorkSession: (input: {
+    title: string;
+    description: string;
+    initialTaskTitle?: string;
+  }) => string;
+  removeWorkSession: (sessionId: string) => void;
+  addTaskToWorkSession: (sessionId: string, title: string) => void;
+  toggleTaskInWorkSession: (sessionId: string, taskId: string) => void;
+  setCurrentTaskInWorkSession: (sessionId: string, taskId: string) => void;
+  deleteTaskInWorkSession: (sessionId: string, taskId: string) => void;
+
+  togglePomodoro: () => void;
+  advancePomodoroPhase: () => void;
+  resetPomodoroPhase: () => void;
+  selectPomodoroPhase: (phase: PomodoroPhase) => void;
+
+  ingestWindowSample: (
+    sample: WindowSample,
+    opts?: { isWindowSwitch?: boolean }
+  ) => Promise<void>;
+  simulateEscalation: (stage: EscalationStage | null) => void;
+  returnToWork: () => void;
+  allowCurrentWindow15Min: () => void;
+  closeDistractingApp: () => Promise<void>;
+  dismissOverlayCard: () => void;
+
+  addRule: (category: RuleCategory, pattern: string, note: string) => void;
+  moveRule: (id: string, targetCategory: RuleCategory) => void;
+  deleteRule: (id: string) => void;
+
+  saveCurrentSessionToHistory: () => void;
+  deleteSavedSession: (id: string) => void;
+
+  updateSettings: (partial: Partial<AppSettings>) => void;
+  resetTokenUsage: () => void;
+  revokeTempAllow: (key: string) => void;
+  clearAllTempAllows: () => void;
+
+  tickOneSecond: () => Promise<void>;
+  sendOverlayCommand: (cmd: OverlayCommand) => Promise<void>;
+}
+
+export function getDerivedActiveTarget(
+  workSessions: WorkSession[],
+  activeSessionId: string
+): string {
+  return getActiveWorkSession(workSessions, activeSessionId)?.title ?? DEFAULT_TARGET;
+}
+
+export function getDerivedEscalation(state: {
+  decision: FunnelDecision;
+  distractedStreakSec: number;
+  settings: AppSettings;
+  activeWindow: WindowSample;
+  pomodoroPhase: PomodoroPhase;
+}): EscalationComputation {
+  return computeEscalationState({
+    classification: state.decision.classification,
+    distractedStreakSec: state.distractedStreakSec,
+    gracePeriodSec: state.settings.gracePeriodSec,
+    autoCloseDelaySec: state.settings.autoCloseDelaySec,
+    enableStage3AutoClose: state.settings.enableStage3AutoClose,
+    processName: state.activeWindow.processName,
+    processId: state.activeWindow.processId,
+    pomodoroPhase: state.pomodoroPhase,
+  });
+}
 
 export const useSessionStore = create<SessionStoreState>((set, get) => {
-  const broadcastSnapshot = async () => {
+  const initialTauri = isTauriRuntime();
+  const initialDecision = evaluateWindowContext({
+    target: INITIAL_WORK_SESSIONS[0].title,
+    windowSample: SIMULATOR_WINDOWS[0],
+    rules: DEFAULT_RULES,
+    cache: funnelCacheMap,
+    tempAllows: [],
+    recentHistoryTitles: INITIAL_AGGREGATED_LOGS.slice(0, 4).map((l) => l.windowTitle),
+    settings: DEFAULT_SETTINGS,
+    pomodoroPhase: "focus",
+    seenVisualHashes: seenVisualHashesSet,
+  });
+
+  const broadcastOverlaySnapshot = async () => {
     const s = get();
-    const snap: SyncedSnapshot = {
+    const target = getDerivedActiveTarget(s.workSessions, s.activeSessionId);
+    const escalation = getDerivedEscalation(s);
+    const snap: SyncedOverlaySnapshot = {
       theme: s.theme,
-      activeSession: s.activeSession,
-      currentWindow: s.currentWindow,
-      currentStatus: s.currentStatus,
-      currentReason: s.currentReason,
-      assistantReply: s.assistantReply,
-      lastLayerUsed: s.lastLayerUsed,
-      continuousDistractedSeconds: s.continuousDistractedSeconds,
-      escalationStage: s.escalationStage,
-      isEvaluatingAi: s.isEvaluatingAi,
-      sessionTokenUsage: s.sessionTokenUsage,
-      gracePeriodSeconds: s.settings.gracePeriodSeconds,
-      enableStage3Dimming: s.settings.enableStage3Dimming,
+      target,
+      activeWindow: s.activeWindow,
+      decision: s.decision,
+      escalation,
+      pomodoroPhase: s.pomodoroPhase,
+      pomodoroRemainingSec: s.pomodoroRemainingSec,
+      enableStage3Border: s.settings.enableStage3Border,
+      enableStage3AutoClose: s.settings.enableStage3AutoClose,
+      stageOverride: s.stageOverride,
+      overlayVisible: s.overlayVisible,
     };
     await emitCrossWindow("lensa-fokus-snapshot", snap);
   };
 
+  const reevaluateCurrentWindow = () => {
+    const s = get();
+    void s.ingestWindowSample(s.activeWindow, { isWindowSwitch: false });
+  };
+
   return {
     isHydrated: false,
-    isLoadingData: true,
-    errorMessage: null,
     theme: "light",
-    activeSession: null,
-    pastSessions: [],
-    activityLogs: [],
-    rules: [],
-    settings: DEFAULT_AI_SETTINGS,
+    rules: DEFAULT_RULES,
+    settings: DEFAULT_SETTINGS,
+    sessions: initialTauri ? [] : INITIAL_SAVED_SESSIONS,
+    workSessions: INITIAL_WORK_SESSIONS,
+    activeSessionId: INITIAL_WORK_SESSIONS[0].id,
 
-    currentWindow: null,
-    currentStatus: "idle",
-    currentReason: "Belum ada sesi fokus yang berjalan.",
-    assistantReply: "Tentukan target kerjamu saat siap memulai.",
-    lastLayerUsed: 1,
-    continuousDistractedSeconds: 0,
-    escalationStage: 0,
+    activeTab: "home",
+    settingsSubTab: "ai",
+    mobileMenuOpen: false,
+    homeFullscreen: false,
+    overlayVisible: true,
+    lastActionNotice: null,
+
+    pomodoroPhase: "focus",
+    pomodoroRunning: true,
+    pomodoroRemainingSec: DEFAULT_SETTINGS.pomodoroFocusMin * 60,
+    completedCycles: initialTauri ? 0 : 1,
+    sessionStartClock: getNowHHMM(),
+
+    focusSec: initialTauri ? 0 : 1870,
+    distractedSec: initialTauri ? 0 : 185,
+    privacySec: initialTauri ? 0 : 95,
+    distractedStreakSec: 0,
+
+    activeWindow: SIMULATOR_WINDOWS[0],
+    decision: initialDecision,
+    logs: initialTauri ? [] : INITIAL_AGGREGATED_LOGS,
+    tempAllows: [],
+    stageOverride: null,
+    syncedEscalation: null,
     isEvaluatingAi: false,
-    sessionTokenUsage: {
-      promptTokens: 0,
-      completionTokens: 0,
-      totalTokens: 0,
-      requestCount: 0,
-    },
+    tokenUsage: initialTauri
+      ? { inputTokens: 0, outputTokens: 0, totalTokens: 0, aiCalls: 0 }
+      : { inputTokens: 336, outputTokens: 84, totalTokens: 420, aiCalls: 2 },
 
     hydrate: async (role) => {
-      set({ isLoadingData: true, errorMessage: null });
       const cleanups: Array<() => void> = [];
 
       try {
-        const [theme, rules, sessions, logs, settings] = await Promise.all([
+        const [
+          theme,
+          settings,
+          rules,
+          workSessions,
+          activeSessionId,
+          savedSessions,
+          logs,
+          tokenUsage,
+          persistentCache,
+        ] = await Promise.all([
           loadThemePreference(),
+          loadAppSettings(),
           loadRules(),
-          loadSessions(),
-          loadRecentActivityLogs(40),
-          loadAiSettings(),
+          loadWorkSessions(),
+          loadActiveWorkSessionId(),
+          loadSavedSessionRecords(),
+          loadAggregatedLogs(),
+          loadTokenUsage(),
+          loadPersistentFunnelCache(),
         ]);
 
+        funnelCacheMap.clear();
+        for (const [k, v] of persistentCache.entries()) {
+          funnelCacheMap.set(k, v);
+        }
+
         applyThemeToDom(theme);
-        set({
-          theme,
+
+        const activeWs = getActiveWorkSession(workSessions, activeSessionId);
+        const target = activeWs?.title ?? DEFAULT_TARGET;
+        const initialEval = evaluateWindowContext({
+          target,
+          windowSample: SIMULATOR_WINDOWS[0],
           rules,
-          pastSessions: sessions,
-          activityLogs: logs,
+          cache: funnelCacheMap,
+          tempAllows: [],
+          recentHistoryTitles: logs.slice(0, 4).map((l) => l.windowTitle),
           settings,
+          pomodoroPhase: "focus",
+          seenVisualHashes: seenVisualHashesSet,
+        });
+
+        set({
           isHydrated: true,
-          isLoadingData: false,
+          theme,
+          settings,
+          rules,
+          workSessions,
+          activeSessionId: activeWs?.id ?? activeSessionId,
+          sessions: savedSessions,
+          logs,
+          tokenUsage,
+          pomodoroRemainingSec: getPhaseDurationSec("focus", settings),
+          decision: initialEval,
         });
 
         if (role === "overlay") {
-          const unlistenSnap = await listenCrossWindow<SyncedSnapshot>(
+          let prevInteractive = false;
+          const unlistenSnap = await listenCrossWindow<SyncedOverlaySnapshot>(
             "lensa-fokus-snapshot",
             (snap) => {
               applyThemeToDom(snap.theme);
-              const prevStage = get().escalationStage;
+              const effectiveStage = snap.stageOverride ?? snap.escalation.stage;
+              const needsInteractive =
+                effectiveStage === "stage2" || effectiveStage === "stage3";
+
               set({
                 theme: snap.theme,
-                activeSession: snap.activeSession,
-                currentWindow: snap.currentWindow,
-                currentStatus: snap.currentStatus,
-                currentReason: snap.currentReason,
-                assistantReply: snap.assistantReply,
-                lastLayerUsed: snap.lastLayerUsed,
-                continuousDistractedSeconds: snap.continuousDistractedSeconds,
-                escalationStage: snap.escalationStage,
-                isEvaluatingAi: snap.isEvaluatingAi,
+                activeWindow: snap.activeWindow,
+                decision: snap.decision,
+                syncedEscalation: snap.escalation,
+                pomodoroPhase: snap.pomodoroPhase,
+                pomodoroRemainingSec: snap.pomodoroRemainingSec,
+                stageOverride: snap.stageOverride,
+                overlayVisible: snap.overlayVisible,
                 settings: {
                   ...get().settings,
-                  gracePeriodSeconds: snap.gracePeriodSeconds,
-                  enableStage3Dimming: snap.enableStage3Dimming,
+                  enableStage3Border: snap.enableStage3Border,
+                  enableStage3AutoClose: snap.enableStage3AutoClose,
                 },
+                workSessions: [
+                  {
+                    id: "synced-active",
+                    title: snap.target,
+                    description: "",
+                    tasks: [],
+                    createdAt: "",
+                  },
+                ],
+                activeSessionId: "synced-active",
               });
-              // Audit Fix #2: toggle click-through off ONLY when Stage 2+ interactive card is shown
-              const needsClicks = snap.escalationStage >= 2;
-              const prevNeededClicks = prevStage >= 2;
-              if (needsClicks !== prevNeededClicks) {
-                void setOverlayCursorInteractive(needsClicks);
+
+              if (needsInteractive !== prevInteractive) {
+                prevInteractive = needsInteractive;
+                void setOverlayCursorInteractive(needsInteractive);
               }
             }
           );
@@ -236,13 +439,15 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
             "lensa-fokus-overlay-cmd",
             (cmd) => {
               if (cmd.type === "request_snapshot") {
-                void broadcastSnapshot();
-              } else if (cmd.type === "acknowledge_return") {
-                void get().acknowledgeReturnToWork();
-              } else if (cmd.type === "whitelist_15m") {
-                void get().whitelistCurrentWindow15Min();
+                void broadcastOverlaySnapshot();
+              } else if (cmd.type === "return_to_work") {
+                get().returnToWork();
+              } else if (cmd.type === "allow_15m") {
+                get().allowCurrentWindow15Min();
               } else if (cmd.type === "close_app") {
-                void get().closeCurrentDistractingApp();
+                void get().closeDistractingApp();
+              } else if (cmd.type === "dismiss_card") {
+                get().dismissOverlayCard();
               } else if (cmd.type === "open_dashboard") {
                 void focusMainDashboardWindow();
               }
@@ -255,14 +460,16 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
             const unlistenWin = await listen<ActiveWindowSample>(
               "active-window-changed",
               (ev) => {
-                void get().ingestWindowSample(ev.payload);
+                const sample = mapOsWindowToSample(ev.payload);
+                void get().ingestWindowSample(sample, { isWindowSwitch: true });
               }
             );
             cleanups.push(unlistenWin);
 
-            const initialWin = await getActiveWindowFromOs();
-            if (initialWin) {
-              void get().ingestWindowSample(initialWin);
+            const initialOsWin = await getActiveWindowFromOs();
+            if (initialOsWin) {
+              const sample = mapOsWindowToSample(initialOsWin);
+              void get().ingestWindowSample(sample, { isWindowSwitch: true });
             }
           }
 
@@ -270,13 +477,11 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
             void get().tickOneSecond();
           }, 1000);
           cleanups.push(() => window.clearInterval(timerId));
+
+          await broadcastOverlaySnapshot();
         }
-      } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : "Gagal memuat penyimpanan lokal.";
-        set({ isLoadingData: false, isHydrated: true, errorMessage: msg });
+      } catch {
+        set({ isHydrated: true });
       }
 
       return () => {
@@ -284,403 +489,685 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       };
     },
 
-    setTheme: async (theme) => {
+    setTheme: (theme) => {
       applyThemeToDom(theme);
       set({ theme });
-      await saveThemePreference(theme);
-      await broadcastSnapshot();
+      void saveThemePreference(theme);
+      void broadcastOverlaySnapshot();
     },
 
-    toggleTheme: async () => {
-      const next: ThemeMode = get().theme === "light" ? "dark" : "light";
-      await get().setTheme(next);
+    setActiveTab: (activeTab) => set({ activeTab }),
+    setSettingsSubTab: (settingsSubTab) => set({ settingsSubTab }),
+    setMobileMenuOpen: (mobileMenuOpen) => set({ mobileMenuOpen }),
+    setHomeFullscreen: (homeFullscreen) => set({ homeFullscreen }),
+    toggleOverlayVisible: () => {
+      set((s) => ({ overlayVisible: !s.overlayVisible }));
+      void broadcastOverlaySnapshot();
     },
 
-    clearError: () => set({ errorMessage: null }),
+    applyTarget: (nextTarget) => {
+      const cleaned = nextTarget.trim();
+      if (!cleaned) return;
+      const s = get();
+      const active = getActiveWorkSession(s.workSessions, s.activeSessionId);
+      let nextSessions: WorkSession[];
+      let nextActiveId = s.activeSessionId;
 
-    startSession: async (goalText) => {
-      const trimmed = goalText.trim();
-      if (!trimmed) return;
+      if (active) {
+        nextSessions = updateWorkSessionTitle(s.workSessions, active.id, cleaned);
+      } else {
+        const id = `ws-${Date.now()}`;
+        const created = createWorkSession(s.workSessions, {
+          id,
+          title: cleaned,
+          description: "Sesi kerja fokus yang dibuat dari halaman Home.",
+          createdAt: new Date().toISOString(),
+        });
+        nextSessions = created.sessions;
+        nextActiveId = id;
+      }
 
-      const newSession: FocusSessionRecord = {
-        id: `ses_${Date.now()}`,
-        goalText: trimmed,
-        startedAt: Date.now(),
-        endedAt: null,
-        focusSeconds: 0,
-        distractedSeconds: 0,
-        pausedSeconds: 0,
-      };
+      funnelCacheMap.clear();
+      void clearPersistentFunnelCache();
+      set({
+        workSessions: nextSessions,
+        activeSessionId: nextActiveId,
+        lastActionNotice: `Target sesi kerja diperbarui: "${cleaned}".`,
+      });
+      void saveWorkSessions(nextSessions);
+      void saveActiveWorkSessionId(nextActiveId);
+      reevaluateCurrentWindow();
+    },
 
-      activeLogCursor = null;
-      ticksSinceDbFlush = 0;
+    selectActiveSession: (sessionId) => {
+      const s = get();
+      const chosen = s.workSessions.find((item) => item.id === sessionId);
+      if (!chosen) return;
+      funnelCacheMap.clear();
+      set({
+        activeSessionId: sessionId,
+        lastActionNotice: `Sesi aktif beralih ke "${chosen.title}".`,
+      });
+      void saveActiveWorkSessionId(sessionId);
+      reevaluateCurrentWindow();
+    },
+
+    createNewWorkSession: (input) => {
+      const newId = `ws-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const s = get();
+      const { sessions: nextList } = createWorkSession(s.workSessions, {
+        id: newId,
+        title: input.title,
+        description: input.description,
+        initialTaskTitle: input.initialTaskTitle,
+        createdAt: new Date().toISOString(),
+      });
+      const nextActiveId =
+        s.workSessions.length === 0 ? newId : s.activeSessionId;
 
       set({
-        activeSession: newSession,
-        currentStatus: "focused",
-        currentReason: "Sesi baru dimulai. Menunggu pembacaan jendela aktif.",
-        assistantReply: "Fokus dimulai. Kerjakan satu langkah demi satu langkah.",
-        continuousDistractedSeconds: 0,
-        escalationStage: 0,
-        errorMessage: null,
-        sessionTokenUsage: {
-          promptTokens: 0,
-          completionTokens: 0,
-          totalTokens: 0,
-          requestCount: 0,
-        },
+        workSessions: nextList,
+        activeSessionId: nextActiveId,
       });
-
-      await upsertSessionRecord(newSession);
-      await broadcastSnapshot();
-
-      const currentWin = get().currentWindow;
-      if (currentWin) {
-        await get().ingestWindowSample(currentWin);
+      void saveWorkSessions(nextList);
+      if (nextActiveId !== s.activeSessionId) {
+        void saveActiveWorkSessionId(nextActiveId);
       }
+      return newId;
     },
 
-    stopSession: async () => {
-      const active = get().activeSession;
-      if (!active) return;
-
-      if (activeLogCursor) {
-        await upsertActivityLog(activeLogCursor);
-        activeLogCursor = null;
-      }
-
-      const completed: FocusSessionRecord = {
-        ...active,
-        endedAt: Date.now(),
-      };
-      await upsertSessionRecord(completed);
-
-      const updatedSessions = [
-        completed,
-        ...get().pastSessions.filter((s) => s.id !== completed.id),
-      ];
-
-      set({
-        activeSession: null,
-        pastSessions: updatedSessions,
-        currentStatus: "idle",
-        currentReason: "Sesi fokus telah selesai dan disimpan.",
-        assistantReply: "Istirahat sejenak sebelum sesi berikutnya.",
-        continuousDistractedSeconds: 0,
-        escalationStage: 0,
-      });
-
-      await setOverlayCursorInteractive(false);
-      await broadcastSnapshot();
-    },
-
-    ingestWindowSample: async (sample) => {
-      const prevWin = get().currentWindow;
-      set({ currentWindow: sample });
-
-      const active = get().activeSession;
-      if (!active) {
-        await broadcastSnapshot();
-        return;
-      }
-
-      const isSameWindow =
-        prevWin &&
-        prevWin.appName === sample.appName &&
-        prevWin.windowTitle === sample.windowTitle &&
-        activeLogCursor !== null;
-
-      if (isSameWindow) {
-        return;
-      }
-
-      if (activeLogCursor) {
-        await upsertActivityLog(activeLogCursor);
-      }
-
-      const evalId = ++evaluationCounter;
-      set({ isEvaluatingAi: true });
-      await broadcastSnapshot();
-
-      const recentHistory = get()
-        .activityLogs.slice(0, 4)
-        .map((l) => `${l.appName}: ${l.windowTitle}`);
-
-      const verdict = await runSmartContextFunnel({
-        sample,
-        sessionGoal: active.goalText,
-        rules: get().rules,
-        settings: get().settings,
-        recentHistory,
-      });
-
-      if (evalId !== evaluationCounter) {
-        return;
-      }
-
-      const newLog: ActivityLogEntry = {
-        id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        sessionId: active.id,
-        appName: sample.appName,
-        windowTitle: sample.windowTitle,
-        status: verdict.status,
-        reason: verdict.reason,
-        layerUsed: verdict.layerUsed,
-        durationSeconds: 0,
-        timestamp: Date.now(),
-      };
-      activeLogCursor = newLog;
-
-      const nextDistractedSecs =
-        verdict.status === "distracted"
-          ? get().continuousDistractedSeconds
-          : 0;
-      const nextStage = computeEscalationStage(
-        nextDistractedSecs,
-        get().settings.gracePeriodSeconds
+    removeWorkSession: (sessionId) => {
+      const s = get();
+      const { sessions: nextList, nextActiveSessionId } = deleteWorkSession(
+        s.workSessions,
+        sessionId,
+        s.activeSessionId
       );
+      funnelCacheMap.clear();
+      set({
+        workSessions: nextList,
+        activeSessionId: nextActiveSessionId,
+      });
+      void saveWorkSessions(nextList);
+      void saveActiveWorkSessionId(nextActiveSessionId);
+      reevaluateCurrentWindow();
+    },
 
-      set((state) => {
-        const nextTokens = verdict.tokenUsage
-          ? {
-              promptTokens:
-                state.sessionTokenUsage.promptTokens +
-                verdict.tokenUsage.promptTokens,
-              completionTokens:
-                state.sessionTokenUsage.completionTokens +
-                verdict.tokenUsage.completionTokens,
-              totalTokens:
-                state.sessionTokenUsage.totalTokens +
-                verdict.tokenUsage.totalTokens,
-              requestCount: state.sessionTokenUsage.requestCount + 1,
-            }
-          : state.sessionTokenUsage;
+    addTaskToWorkSession: (sessionId, title) => {
+      const taskId = `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const nextList = addTaskToSession(get().workSessions, sessionId, taskId, title);
+      set({ workSessions: nextList });
+      void saveWorkSessions(nextList);
+    },
+
+    toggleTaskInWorkSession: (sessionId, taskId) => {
+      const nextList = toggleTaskInSession(get().workSessions, sessionId, taskId);
+      set({ workSessions: nextList });
+      void saveWorkSessions(nextList);
+    },
+
+    setCurrentTaskInWorkSession: (sessionId, taskId) => {
+      const nextList = setCurrentTaskInSession(
+        get().workSessions,
+        sessionId,
+        taskId
+      );
+      set({ workSessions: nextList });
+      void saveWorkSessions(nextList);
+    },
+
+    deleteTaskInWorkSession: (sessionId, taskId) => {
+      const nextList = deleteTaskFromSession(
+        get().workSessions,
+        sessionId,
+        taskId
+      );
+      set({ workSessions: nextList });
+      void saveWorkSessions(nextList);
+    },
+
+    togglePomodoro: () => {
+      set((s) => ({ pomodoroRunning: !s.pomodoroRunning }));
+      void broadcastOverlaySnapshot();
+    },
+
+    advancePomodoroPhase: () => {
+      const s = get();
+      if (s.pomodoroPhase === "focus") {
+        const nextCycles = s.completedCycles + 1;
+        const isLong =
+          nextCycles % Math.max(1, s.settings.pomodoroCyclesBeforeLongBreak) === 0;
+        const nextPhase: PomodoroPhase = isLong ? "long_break" : "short_break";
+        set({
+          completedCycles: nextCycles,
+          pomodoroPhase: nextPhase,
+          pomodoroRemainingSec: getPhaseDurationSec(nextPhase, s.settings),
+          stageOverride: null,
+          distractedStreakSec: 0,
+          lastActionNotice: isLong
+            ? "Istirahat panjang: sensor & AI dijeda."
+            : "Istirahat pendek: sensor & AI dijeda.",
+        });
+      } else {
+        set({
+          pomodoroPhase: "focus",
+          pomodoroRemainingSec: getPhaseDurationSec("focus", s.settings),
+          stageOverride: null,
+          distractedStreakSec: 0,
+          lastActionNotice: "Kembali ke fase fokus.",
+        });
+      }
+      reevaluateCurrentWindow();
+    },
+
+    resetPomodoroPhase: () => {
+      const s = get();
+      set({
+        pomodoroRemainingSec: getPhaseDurationSec(s.pomodoroPhase, s.settings),
+      });
+      void broadcastOverlaySnapshot();
+    },
+
+    selectPomodoroPhase: (phase) => {
+      const s = get();
+      autoCloseAttemptKey = null;
+      set({
+        pomodoroPhase: phase,
+        pomodoroRemainingSec: getPhaseDurationSec(phase, s.settings),
+        stageOverride: null,
+        distractedStreakSec: 0,
+      });
+      reevaluateCurrentWindow();
+    },
+
+    ingestWindowSample: async (nextSample, opts) => {
+      const isSwitch = Boolean(opts?.isWindowSwitch);
+      const s = get();
+
+      if (isSwitch) {
+        const sameAsCurrent =
+          s.activeWindow.appName === nextSample.appName &&
+          s.activeWindow.windowTitle === nextSample.windowTitle &&
+          s.logs.length > 0 &&
+          !opts;
+        if (sameAsCurrent) return;
+      }
+
+      const seq = ++evaluationSeq;
+      const target = getDerivedActiveTarget(s.workSessions, s.activeSessionId);
+
+      if (isSwitch) {
+        autoCloseAttemptKey = null;
+        set({
+          activeWindow: nextSample,
+          distractedStreakSec: 0,
+          stageOverride: null,
+          lastActionNotice: null,
+        });
+      } else {
+        set({ activeWindow: nextSample });
+      }
+
+      const canCallLiveAi =
+        !s.settings.useLocalHeuristicFallback &&
+        (s.settings.aiProvider === "ollama" || Boolean(s.settings.apiKey.trim()));
+
+      if (canCallLiveAi) {
+        set({ isEvaluatingAi: true });
+      }
+
+      const result = await evaluateWindowWithBackendFunnel({
+        target,
+        windowSample: nextSample,
+        rules: get().rules,
+        cache: funnelCacheMap,
+        tempAllows: get().tempAllows,
+        recentHistoryTitles: get()
+          .logs.slice(0, 4)
+          .map((l) => l.windowTitle),
+        settings: get().settings,
+        pomodoroPhase: get().pomodoroPhase,
+        seenVisualHashes: seenVisualHashesSet,
+      });
+
+      if (seq !== evaluationSeq) return;
+
+      set((prev) => {
+        let nextTokenUsage = prev.tokenUsage;
+        if (result.usedAI) {
+          nextTokenUsage = {
+            inputTokens: prev.tokenUsage.inputTokens + result.inputTokens,
+            outputTokens: prev.tokenUsage.outputTokens + result.outputTokens,
+            totalTokens:
+              prev.tokenUsage.totalTokens +
+              result.inputTokens +
+              result.outputTokens,
+            aiCalls: prev.tokenUsage.aiCalls + 1,
+          };
+          void saveTokenUsage(nextTokenUsage);
+        }
+
+        let nextLogs = prev.logs;
+        if (isSwitch) {
+          nextLogs = upsertAggregatedLog(
+            prev.logs,
+            nextSample,
+            result,
+            2,
+            getNowHHMM(),
+            true
+          );
+          void saveAggregatedLogs(nextLogs);
+        }
 
         return {
           isEvaluatingAi: false,
-          currentStatus: verdict.status,
-          currentReason: verdict.reason,
-          assistantReply: verdict.assistantReply,
-          lastLayerUsed: verdict.layerUsed,
-          continuousDistractedSeconds: nextDistractedSecs,
-          escalationStage: nextStage,
-          errorMessage: verdict.errorNotice ?? state.errorMessage,
-          activityLogs: [newLog, ...state.activityLogs].slice(0, 50),
-          sessionTokenUsage: nextTokens,
+          decision: result,
+          tokenUsage: nextTokenUsage,
+          logs: nextLogs,
+          distractedStreakSec:
+            result.classification === "distraction"
+              ? prev.distractedStreakSec
+              : 0,
         };
       });
 
-      await upsertActivityLog(newLog);
-      await broadcastSnapshot();
+      await broadcastOverlaySnapshot();
+    },
+
+    simulateEscalation: (stage) => {
+      const s = get();
+      if (stage !== null) {
+        set({ overlayVisible: true, stageOverride: stage });
+        if (s.decision.classification !== "distraction" && stage !== "none") {
+          const ytShorts = SIMULATOR_WINDOWS.find((w) => w.id === "sim-yt-shorts")!;
+          const target = getDerivedActiveTarget(s.workSessions, s.activeSessionId);
+          const simDecision = evaluateWindowContext({
+            target,
+            windowSample: ytShorts,
+            rules: s.rules,
+            cache: funnelCacheMap,
+            tempAllows: s.tempAllows,
+            recentHistoryTitles: s.logs.slice(0, 4).map((l) => l.windowTitle),
+            settings: s.settings,
+            pomodoroPhase: s.pomodoroPhase,
+            seenVisualHashes: seenVisualHashesSet,
+          });
+          const nextLogs = upsertAggregatedLog(
+            s.logs,
+            ytShorts,
+            simDecision,
+            2,
+            getNowHHMM(),
+            true
+          );
+          set({
+            activeWindow: ytShorts,
+            decision: simDecision,
+            logs: nextLogs,
+            stageOverride: stage,
+          });
+        }
+
+        const { gracePeriodSec, autoCloseDelaySec } = get().settings;
+        if (stage === "grace") {
+          set({
+            distractedStreakSec: Math.max(1, Math.floor(gracePeriodSec / 2)),
+          });
+        } else if (stage === "stage1") {
+          set({ distractedStreakSec: gracePeriodSec + 30 });
+        } else if (stage === "stage2") {
+          set({ distractedStreakSec: gracePeriodSec + 195 });
+        } else if (stage === "stage3") {
+          const targetStreak = Math.max(
+            gracePeriodSec + 300,
+            gracePeriodSec + Math.max(0, autoCloseDelaySec - 12)
+          );
+          const safePreviewStreak =
+            autoCloseDelaySec > 12
+              ? gracePeriodSec + autoCloseDelaySec - 12
+              : gracePeriodSec + Math.max(0, autoCloseDelaySec - 1);
+          set({
+            distractedStreakSec: Math.min(targetStreak, safePreviewStreak),
+          });
+        }
+      } else {
+        set({ stageOverride: null, distractedStreakSec: 0 });
+      }
+      void broadcastOverlaySnapshot();
+    },
+
+    returnToWork: () => {
+      if (!isTauriRuntime()) {
+        const workWindow = SIMULATOR_WINDOWS[0];
+        set({
+          stageOverride: null,
+          distractedStreakSec: 0,
+        });
+        void get().ingestWindowSample(workWindow, { isWindowSwitch: true });
+        set({
+          lastActionNotice:
+            "Eskalasi direset. Kembali fokus pada target kerja Anda.",
+        });
+      } else {
+        set({
+          stageOverride: null,
+          distractedStreakSec: 0,
+          lastActionNotice:
+            "Eskalasi direset. Kembali fokus pada target kerja Anda.",
+        });
+        void setOverlayCursorInteractive(false);
+        void broadcastOverlaySnapshot();
+      }
+    },
+
+    allowCurrentWindow15Min: () => {
+      const s = get();
+      const winKey = buildWindowKey(
+        s.activeWindow.appName,
+        s.activeWindow.windowTitle
+      );
+      const expiresAtMs = Date.now() + TEMP_ALLOW_TTL_MS;
+      const nextAllows: TempAllowEntry[] = [
+        ...s.tempAllows.filter((entry) => entry.key !== winKey),
+        {
+          key: winKey,
+          appName: s.activeWindow.appName,
+          windowTitle: s.activeWindow.windowTitle,
+          expiresAtMs,
+        },
+      ];
+      set({
+        tempAllows: nextAllows,
+        stageOverride: null,
+        distractedStreakSec: 0,
+        lastActionNotice: `"${s.activeWindow.appName}" diizinkan sebagai bagian dari kerja selama 15 menit.`,
+      });
+      void setOverlayCursorInteractive(false);
+      reevaluateCurrentWindow();
+    },
+
+    closeDistractingApp: async () => {
+      const s = get();
+      const escalation = getDerivedEscalation(s);
+      if (escalation.protectedFromClose) {
+        set({
+          lastActionNotice: `Proses sistem Windows (${s.activeWindow.processName}) dilindungi dan tidak pernah ditutup.`,
+        });
+        return;
+      }
+
+      const closedName = s.activeWindow.appName;
+      if (isTauriRuntime() && s.activeWindow.processId) {
+        try {
+          const msg = await closeDistractingAppOnOs(
+            s.activeWindow.processId,
+            s.activeWindow.appName
+          );
+          set({
+            stageOverride: null,
+            distractedStreakSec: 0,
+            lastActionNotice: msg,
+          });
+        } catch (err) {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : `Gagal menutup aplikasi "${closedName}".`;
+          set({ lastActionNotice: msg });
+        }
+        await setOverlayCursorInteractive(false);
+        await broadcastOverlaySnapshot();
+        return;
+      }
+
+      const workWindow = SIMULATOR_WINDOWS[0];
+      set({ stageOverride: null, distractedStreakSec: 0 });
+      await get().ingestWindowSample(workWindow, { isWindowSwitch: true });
+      set({
+        lastActionNotice: `Aplikasi "${closedName}" ditutup langsung dari Floating Overlay.`,
+      });
+    },
+
+    dismissOverlayCard: () => {
+      set({
+        stageOverride: null,
+        distractedStreakSec: 0,
+      });
+      void setOverlayCursorInteractive(false);
+      void broadcastOverlaySnapshot();
+    },
+
+    addRule: (category, pattern, note) => {
+      const newRule: RuleItem = {
+        id: `rule-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        category,
+        pattern,
+        note: note || undefined,
+        createdAt: new Date().toISOString(),
+      };
+      funnelCacheMap.clear();
+      void clearPersistentFunnelCache();
+      set((s) => ({ rules: [newRule, ...s.rules] }));
+      void upsertRule(newRule);
+      reevaluateCurrentWindow();
+    },
+
+    moveRule: (id, targetCategory) => {
+      const s = get();
+      const targetRule = s.rules.find((item) => item.id === id);
+      if (!targetRule) return;
+      const updatedRule: RuleItem = { ...targetRule, category: targetCategory };
+      funnelCacheMap.clear();
+      void clearPersistentFunnelCache();
+      set({
+        rules: s.rules.map((item) => (item.id === id ? updatedRule : item)),
+      });
+      void upsertRule(updatedRule);
+      reevaluateCurrentWindow();
+    },
+
+    deleteRule: (id) => {
+      funnelCacheMap.clear();
+      void clearPersistentFunnelCache();
+      set((s) => ({ rules: s.rules.filter((item) => item.id !== id) }));
+      void deleteRuleById(id);
+      reevaluateCurrentWindow();
+    },
+
+    saveCurrentSessionToHistory: () => {
+      const s = get();
+      const activeWs = getActiveWorkSession(s.workSessions, s.activeSessionId);
+      const target = activeWs?.title ?? DEFAULT_TARGET;
+      const tasks = activeWs?.tasks ?? [];
+      const completedTasksCount = tasks.filter((t) => t.completed).length;
+
+      const distractorMap = new Map<string, number>();
+      for (const log of s.logs) {
+        if (log.classification === "distraction" && log.durationSec > 0) {
+          const label = log.windowTitle.toLowerCase().includes("youtube shorts")
+            ? "YouTube Shorts"
+            : log.appName;
+          distractorMap.set(
+            label,
+            (distractorMap.get(label) ?? 0) + log.durationSec
+          );
+        }
+      }
+
+      const newRecord: SessionRecord = {
+        id: `sess-${Date.now()}`,
+        target,
+        description: activeWs?.description || undefined,
+        startedAt: s.sessionStartClock,
+        endedAt: getNowHHMM(),
+        focusSec: s.focusSec,
+        distractedSec: s.distractedSec,
+        privacySec: s.privacySec,
+        completedCycles: Math.max(1, s.completedCycles),
+        completedTasks: completedTasksCount,
+        totalTasks: tasks.length,
+        topDistractors: Array.from(distractorMap.entries())
+          .map(([appName, durationSec]) => ({ appName, durationSec }))
+          .sort((a, b) => b.durationSec - a.durationSec)
+          .slice(0, 3),
+      };
+
+      set({
+        sessions: [newRecord, ...s.sessions],
+        focusSec: 0,
+        distractedSec: 0,
+        privacySec: 0,
+        distractedStreakSec: 0,
+        sessionStartClock: getNowHHMM(),
+        lastActionNotice: `Sesi "${target}" berhasil disimpan ke Ringkasan Harian.`,
+        activeTab: "summary",
+      });
+      void insertSavedSessionRecord(newRecord);
+      void saveAggregatedLogs(s.logs);
+      void broadcastOverlaySnapshot();
+    },
+
+    deleteSavedSession: (id) => {
+      set((s) => ({ sessions: s.sessions.filter((item) => item.id !== id) }));
+      void deleteSavedSessionRecord(id);
+    },
+
+    updateSettings: (partial) => {
+      const s = get();
+      const next: AppSettings = { ...s.settings, ...partial };
+      let nextRemaining = s.pomodoroRemainingSec;
+
+      if (
+        (s.pomodoroPhase === "focus" && partial.pomodoroFocusMin !== undefined) ||
+        (s.pomodoroPhase === "short_break" &&
+          partial.pomodoroShortBreakMin !== undefined) ||
+        (s.pomodoroPhase === "long_break" &&
+          partial.pomodoroLongBreakMin !== undefined)
+      ) {
+        nextRemaining = getPhaseDurationSec(s.pomodoroPhase, next);
+      }
+
+      set({
+        settings: next,
+        pomodoroRemainingSec: nextRemaining,
+      });
+      void saveAppSettings(next);
+
+      if (
+        partial.enableLayer3Visual !== undefined ||
+        partial.useLocalHeuristicFallback !== undefined ||
+        partial.aiProvider !== undefined ||
+        partial.aiModel !== undefined
+      ) {
+        reevaluateCurrentWindow();
+      } else {
+        void broadcastOverlaySnapshot();
+      }
+    },
+
+    resetTokenUsage: () => {
+      const zero: TokenUsage = {
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        aiCalls: 0,
+      };
+      set({ tokenUsage: zero });
+      void saveTokenUsage(zero);
+    },
+
+    revokeTempAllow: (key) => {
+      set((s) => ({
+        tempAllows: s.tempAllows.filter((item) => item.key !== key),
+      }));
+      reevaluateCurrentWindow();
+    },
+
+    clearAllTempAllows: () => {
+      set({ tempAllows: [] });
+      reevaluateCurrentWindow();
     },
 
     tickOneSecond: async () => {
-      const state = get();
-      const active = state.activeSession;
-      if (!active) return;
+      const s = get();
+      if (!s.pomodoroRunning) return;
 
-      // Clean expired temporary 15-min whitelists automatically
+      // Clean expired temporary 15-minute allows
       const now = Date.now();
-      const hasExpiredTemp = state.rules.some(
-        (r) => r.isTemporary && r.expiresAt && r.expiresAt < now
-      );
-      if (hasExpiredTemp) {
+      if (s.tempAllows.some((entry) => entry.expiresAtMs <= now)) {
         set({
-          rules: state.rules.filter(
-            (r) => !(r.isTemporary && r.expiresAt && r.expiresAt < now)
-          ),
+          tempAllows: s.tempAllows.filter((entry) => entry.expiresAtMs > now),
         });
+        reevaluateCurrentWindow();
       }
 
-      let focusDelta = 0;
-      let distractedDelta = 0;
-      let pausedDelta = 0;
-      let nextContinuousDistracted = state.continuousDistractedSeconds;
-
-      if (state.currentStatus === "privacy_paused") {
-        pausedDelta = 1;
-        nextContinuousDistracted = 0;
-      } else if (state.currentStatus === "distracted") {
-        distractedDelta = 1;
-        nextContinuousDistracted += 1;
-      } else {
-        focusDelta = 1;
-        nextContinuousDistracted = 0;
+      if (s.pomodoroRemainingSec <= 1) {
+        get().advancePomodoroPhase();
+        return;
       }
 
-      const nextStage = computeEscalationStage(
-        nextContinuousDistracted,
-        state.settings.gracePeriodSeconds
-      );
+      let nextFocus = s.focusSec;
+      let nextDistracted = s.distractedSec;
+      let nextPrivacy = s.privacySec;
+      let nextStreak = s.distractedStreakSec;
 
-      const updatedSession: FocusSessionRecord = {
-        ...active,
-        focusSeconds: active.focusSeconds + focusDelta,
-        distractedSeconds: active.distractedSeconds + distractedDelta,
-        pausedSeconds: active.pausedSeconds + pausedDelta,
-      };
-
-      let updatedLogs = state.activityLogs;
-      if (activeLogCursor) {
-        activeLogCursor = {
-          ...activeLogCursor,
-          durationSeconds: activeLogCursor.durationSeconds + 1,
-        };
-        updatedLogs = state.activityLogs.map((l) =>
-          l.id === activeLogCursor?.id ? activeLogCursor : l
-        );
-      }
-
-      set({
-        activeSession: updatedSession,
-        continuousDistractedSeconds: nextContinuousDistracted,
-        escalationStage: nextStage,
-        activityLogs: updatedLogs,
-      });
-
-      const autoCloseLimit =
-        Math.max(0, state.settings.gracePeriodSeconds) +
-        Math.max(0, state.settings.autoCloseAfterSeconds);
-      if (
-        state.settings.enableAutoCloseStage3 &&
-        nextContinuousDistracted >= autoCloseLimit &&
-        state.currentWindow
-      ) {
-        const winKey = `${state.currentWindow.processId}:${state.currentWindow.appName}`;
-        if (autoCloseAttemptedKey !== winKey) {
-          autoCloseAttemptedKey = winKey;
-          await get().closeCurrentDistractingApp();
-        }
-      } else if (nextContinuousDistracted < autoCloseLimit) {
-        autoCloseAttemptedKey = null;
-      }
-
-      ticksSinceDbFlush += 1;
-      if (ticksSinceDbFlush >= 30) {
-        ticksSinceDbFlush = 0;
-        await upsertSessionRecord(updatedSession);
-        if (activeLogCursor) {
-          await upsertActivityLog(activeLogCursor);
+      if (s.decision.classification === "privacy") {
+        nextPrivacy += 1;
+      } else if (s.pomodoroPhase === "focus") {
+        if (s.decision.classification === "focus") {
+          nextFocus += 1;
+        } else if (s.decision.classification === "distraction") {
+          nextDistracted += 1;
+          nextStreak += 1;
         }
       }
 
-      await broadcastSnapshot();
-    },
-
-    addRule: async (pattern, ruleType) => {
-      const clean = pattern.trim();
-      if (!clean) return;
-      const newRule: FilterRule = {
-        id: `rule_${Date.now()}`,
-        pattern: clean,
-        ruleType,
-      };
-      await dbSaveRule(newRule);
-      set((s) => ({ rules: [...s.rules, newRule] }));
-
-      const win = get().currentWindow;
-      if (win && get().activeSession) {
-        activeLogCursor = null;
-        await get().ingestWindowSample(win);
-      }
-    },
-
-    removeRule: async (ruleId) => {
-      await dbDeleteRule(ruleId);
-      set((s) => ({ rules: s.rules.filter((r) => r.id !== ruleId) }));
-    },
-
-    whitelistCurrentWindow15Min: async () => {
-      const win = get().currentWindow;
-      const pattern = win
-        ? win.windowTitle.trim() || win.appName.trim()
-        : "Aktivitas Saat Ini";
-      const tempRule: FilterRule = {
-        id: `temp_${Date.now()}`,
-        pattern,
-        ruleType: "whitelist",
-        isTemporary: true,
-        expiresAt: Date.now() + 15 * 60 * 1000,
-      };
-      set((s) => ({
-        rules: [tempRule, ...s.rules],
-        currentStatus: "focused",
-        currentReason: `Diizinkan sementara 15 menit sebagai bagian kerja (${pattern}).`,
-        assistantReply: "Dicatat sebagai referensi kerja selama 15 menit.",
-        continuousDistractedSeconds: 0,
-        escalationStage: 0,
-      }));
-      if (win && get().activeSession) {
-        activeLogCursor = null;
-        await get().ingestWindowSample(win);
-      } else {
-        await broadcastSnapshot();
-      }
-    },
-
-    acknowledgeReturnToWork: async () => {
-      set({
-        continuousDistractedSeconds: 0,
-        escalationStage: 0,
-        assistantReply: "Siap, mari lanjutkan target sesi ini.",
-      });
-      await broadcastSnapshot();
-    },
-
-    closeCurrentDistractingApp: async () => {
-      const win = get().currentWindow;
-      if (!win) return;
-      try {
-        const resultMsg = await closeDistractingAppOnOs(
-          win.processId,
-          win.appName
-        );
-        set({
-          continuousDistractedSeconds: 0,
-          escalationStage: 0,
-          currentStatus: "focused",
-          currentReason: resultMsg,
-          assistantReply: resultMsg,
-        });
-      } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : "Gagal menutup aplikasi pengganggu.";
-        set({ errorMessage: msg });
-      }
-      await setOverlayCursorInteractive(false);
-      await broadcastSnapshot();
-    },
-
-    updateSettings: async (next) => {
-      await saveAiSettings(next);
-      set({ settings: next });
-      await broadcastSnapshot();
-    },
-
-    fastForwardDistractionForTest: (seconds) => {
-      const state = get();
-      const stage = computeEscalationStage(
-        seconds,
-        state.settings.gracePeriodSeconds
+      const nextLogs = upsertAggregatedLog(
+        s.logs,
+        s.activeWindow,
+        s.decision,
+        1,
+        getNowHHMM(),
+        false
       );
+
       set({
-        currentStatus: "distracted",
-        continuousDistractedSeconds: seconds,
-        escalationStage: stage,
-        currentReason:
-          "Simulasi eskalasi distraksi aktif untuk menguji intervensi asisten.",
-        assistantReply: state.activeSession
-          ? `Sudah ${Math.floor(seconds / 60)} menit di luar target "${
-              state.activeSession.goalText
-            }". Mau kembali ke alur kerja?`
-          : "Simulasi intervensi asisten sedang diuji.",
+        pomodoroRemainingSec: s.pomodoroRemainingSec - 1,
+        focusSec: nextFocus,
+        distractedSec: nextDistracted,
+        privacySec: nextPrivacy,
+        distractedStreakSec: nextStreak,
+        logs: nextLogs,
       });
-      void broadcastSnapshot();
+
+      const updatedState = get();
+      const escalation = getDerivedEscalation(updatedState);
+
+      if (escalation.shouldAutoClose) {
+        const key = `${updatedState.activeWindow.processId ?? 0}:${updatedState.activeWindow.appName}`;
+        if (autoCloseAttemptKey !== key) {
+          autoCloseAttemptKey = key;
+          const closedApp = updatedState.activeWindow.appName;
+          await get().closeDistractingApp();
+          set({
+            lastActionNotice: `Auto-Close Tahap 3 menutup "${closedApp}" setelah melewati Masa Toleransi + Batas Waktu Auto-Close.`,
+          });
+        }
+      } else {
+        autoCloseAttemptKey = null;
+      }
+
+      ticksSinceLogFlush += 1;
+      if (ticksSinceLogFlush >= 15) {
+        ticksSinceLogFlush = 0;
+        void saveAggregatedLogs(get().logs);
+      }
+
+      await broadcastOverlaySnapshot();
     },
 
-    sendOverlayAction: async (cmd) => {
+    sendOverlayCommand: async (cmd) => {
       await emitCrossWindow("lensa-fokus-overlay-cmd", cmd);
     },
   };

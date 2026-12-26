@@ -1,7 +1,8 @@
-import type { AiClassificationResult, AiSettings } from "../types";
+import type { AiClassificationResult } from "../types";
+import type { AppSettings } from "../types/lensa";
 import { corsSafeFetch } from "./tauriBridge";
 
-interface ContextRequestInput {
+export interface ContextRequestInput {
   sessionGoal: string;
   appName: string;
   windowTitle: string;
@@ -56,86 +57,11 @@ function parseStructuredOutput(
   };
 }
 
-export function heuristicFallbackContext(
-  input: ContextRequestInput
-): AiClassificationResult {
-  const combined = `${input.appName} ${input.windowTitle}`.toLowerCase();
-  const goalTokens = input.sessionGoal
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((t) => t.length >= 3);
-
-  const distractionSignals = [
-    "shorts",
-    "tiktok",
-    "instagram",
-    "netflix",
-    "twitch",
-    "meme",
-    "reels",
-    "watch?v=",
-    "explore",
-  ];
-  const workSignals = [
-    "docs",
-    "documentation",
-    "github",
-    "stackoverflow",
-    "localhost",
-    "tauri",
-    "rust",
-    "react",
-    "sql",
-    "pull request",
-    "issue",
-    "tutorial",
-  ];
-
-  const matchesGoal = goalTokens.some((token) => combined.includes(token));
-  const hasWorkSignal = workSignals.some((w) => combined.includes(w));
-  const hasDistraction = distractionSignals.some((d) => combined.includes(d));
-
-  if (matchesGoal || (hasWorkSignal && !hasDistraction)) {
-    return {
-      status: "focused",
-      confidence: 0.78,
-      needs_screenshot: false,
-      reason: "Judul jendela selaras dengan kata kunci target sesi (heuristik lokal tanpa API Key).",
-      assistant_reply: "Tetap tenang pada alur kerjamu.",
-      layerUsed: 2,
-    };
-  }
-
-  if (hasDistraction) {
-    return {
-      status: "distracted",
-      confidence: 0.82,
-      needs_screenshot: false,
-      reason: "Terdeteksi pola hiburan di luar target sesi (heuristik lokal tanpa API Key).",
-      assistant_reply: `Jendela ini tampak di luar target "${input.sessionGoal}". Mau kembali melanjutkan?`,
-      layerUsed: 2,
-    };
-  }
-
-  return {
-    status: "ambiguous",
-    confidence: 0.5,
-    needs_screenshot: false,
-    reason: "Judul jendela belum cukup spesifik (tambahkan API Key AI di Pengaturan untuk evaluasi konteks penuh).",
-    assistant_reply: "Pastikan tab ini masih mendukung target kerjamu.",
-    layerUsed: 2,
-  };
-}
-
 export async function evaluateWithAi(
   input: ContextRequestInput,
-  settings: AiSettings
+  settings: AppSettings
 ): Promise<AiClassificationResult> {
   const layerUsed: 2 | 3 = input.screenshotBase64Jpeg ? 3 : 2;
-
-  if (settings.provider !== "ollama" && !settings.apiKey.trim()) {
-    return heuristicFallbackContext(input);
-  }
 
   const userPrompt = [
     `Target Sesi Kerja: "${input.sessionGoal}"`,
@@ -149,8 +75,8 @@ export async function evaluateWithAi(
       : "Evaluasi dari teks judul terlebih dahulu (Layer 2). Set needs_screenshot: true hanya jika judul terlalu kabur.",
   ].join("\n");
 
-  if (settings.provider === "gemini") {
-    const model = (settings.model.trim() || "gemini-2.5-flash").replace(
+  if (settings.aiProvider === "gemini") {
+    const model = (settings.aiModel.trim() || "gemini-2.5-flash").replace(
       /^models\//i,
       ""
     );
@@ -203,8 +129,8 @@ export async function evaluateWithAi(
     return result;
   }
 
-  if (settings.provider === "openai") {
-    const model = settings.model.trim() || "gpt-4o-mini";
+  if (settings.aiProvider === "openai") {
+    const model = settings.aiModel.trim() || "gpt-4o-mini";
     const userContent: Array<Record<string, unknown>> = [
       { type: "text", text: userPrompt },
     ];
@@ -235,7 +161,8 @@ export async function evaluateWithAi(
     });
 
     if (!res.ok) {
-      throw new Error(`OpenAI API merespons HTTP ${res.status}`);
+      const detail = await readApiErrorDetail(res);
+      throw new Error(`OpenAI API HTTP ${res.status}: ${detail}`);
     }
     const data = await res.json();
     const rawText: string = data?.choices?.[0]?.message?.content ?? "";
@@ -250,11 +177,11 @@ export async function evaluateWithAi(
   }
 
   // Ollama local API
-  const baseUrl = (settings.ollamaBaseUrl.trim() || "http://localhost:11434").replace(
+  const baseUrl = (settings.ollamaEndpoint.trim() || "http://localhost:11434").replace(
     /\/+$/,
     ""
   );
-  const model = settings.model.trim() || "llama3.2";
+  const model = settings.aiModel.trim() || "llama3.2:3b";
   const messageObj: Record<string, unknown> = {
     role: "user",
     content: userPrompt,
@@ -314,22 +241,96 @@ async function readApiErrorDetail(res: Response): Promise<string> {
 export interface AiConnectionTestResult {
   ok: boolean;
   message: string;
+  detail?: string;
   availableModels?: string[];
 }
 
 export async function testAiConnection(
-  settings: AiSettings
+  settings: AppSettings
 ): Promise<AiConnectionTestResult> {
-  if (settings.provider !== "ollama" && !settings.apiKey.trim()) {
+  const startedAt = performance.now();
+
+  if (settings.aiProvider === "ollama") {
+    const baseUrl = settings.ollamaEndpoint.trim();
+    if (!baseUrl || !/^https?:\/\/.+/.test(baseUrl)) {
+      return {
+        ok: false,
+        message: "Gagal terhubung ke Ollama Lokal",
+        detail: `Endpoint tidak valid ("${baseUrl || "kosong"}"). Gunakan format URL lokal seperti http://localhost:11434.`,
+      };
+    }
+
+    const cleanUrl = baseUrl.replace(/\/+$/, "");
+    const model = settings.aiModel.trim() || "llama3.2:3b";
+    try {
+      const tagsRes = await corsSafeFetch(`${cleanUrl}/api/tags`);
+      const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
+      if (!tagsRes.ok) {
+        const detail = await readApiErrorDetail(tagsRes);
+        return {
+          ok: false,
+          message: `Ollama HTTP ${tagsRes.status}`,
+          detail,
+        };
+      }
+      const tagsData = (await tagsRes.json()) as {
+        models?: Array<{ name?: string }>;
+      };
+      const installed = (tagsData.models ?? [])
+        .map((m) => m.name ?? "")
+        .filter(Boolean);
+      const baseModelName = model.split(":")[0];
+      const hasModel = installed.some(
+        (name) =>
+          name === model ||
+          name.startsWith(`${model}:`) ||
+          name === baseModelName ||
+          name.startsWith(`${baseModelName}:`)
+      );
+      if (!hasModel) {
+        return {
+          ok: false,
+          message: `Ollama aktif, tetapi model "${model}" belum terpasang.`,
+          detail: `GET ${cleanUrl}/api/tags · ${elapsed} ms`,
+          availableModels: installed.slice(0, 8),
+        };
+      }
+      return {
+        ok: true,
+        message: `Ollama Lokal siap (${model})`,
+        detail: `GET ${cleanUrl}/api/tags · HTTP 200 OK · ${elapsed} ms (100% offline)`,
+        availableModels: installed.slice(0, 8),
+      };
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Tidak dapat menjangkau Ollama.";
+      return {
+        ok: false,
+        message: `Gagal terhubung ke Ollama (${cleanUrl})`,
+        detail: msg,
+      };
+    }
+  }
+
+  if (settings.useLocalHeuristicFallback && !settings.apiKey.trim()) {
     return {
-      ok: false,
-      message: `Isi API Key ${settings.provider.toUpperCase()} terlebih dahulu sebelum menguji koneksi.`,
+      ok: true,
+      message: `Mode Heuristik Kata Kunci Lokal aktif (${settings.aiProvider.toUpperCase()} siap sebagai opsi)`,
+      detail: `Evaluasi Layer 2 berjalan 100% lokal (0 token, ~4 ms). Masukkan API Key & nonaktifkan mode heuristik lokal untuk memakai ${settings.aiModel}.`,
     };
   }
 
-  if (settings.provider === "gemini") {
+  if (!settings.apiKey.trim()) {
+    return {
+      ok: false,
+      message: `Isi API Key ${settings.aiProvider.toUpperCase()} terlebih dahulu`,
+      detail: "Masukkan API Key pada kolom di atas, atau aktifkan Mode Heuristik Kata Kunci Lokal untuk berjalan tanpa API Key.",
+    };
+  }
+
+  if (settings.aiProvider === "gemini") {
     const apiKey = settings.apiKey.trim();
-    const model = (settings.model.trim() || "gemini-2.5-flash").replace(
+    const model = (settings.aiModel.trim() || "gemini-2.5-flash").replace(
       /^models\//i,
       ""
     );
@@ -345,11 +346,17 @@ export async function testAiConnection(
         generationConfig: { maxOutputTokens: 8, temperature: 0 },
       }),
     });
+    const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
 
     if (res.ok) {
       return {
         ok: true,
-        message: `Koneksi Gemini berhasil memakai model "${model}".`,
+        message: `Koneksi Google Gemini terverifikasi (${model})`,
+        detail: `JSON Structured Output aktif · ${elapsed} ms${
+          settings.useLocalHeuristicFallback
+            ? " · Catatan: Matikan Mode Heuristik Lokal agar model AI dipakai saat evaluasi"
+            : ""
+        }`,
       };
     }
 
@@ -377,88 +384,51 @@ export async function testAiConnection(
           .slice(0, 8);
       }
     } catch {
-      // Ignore model listing failure and return primary error
+      // Ignore model listing failure
     }
 
     return {
       ok: false,
-      message: `Gemini HTTP ${res.status}: ${detail}`,
+      message: `Gemini HTTP ${res.status}`,
+      detail,
       availableModels,
     };
   }
 
-  if (settings.provider === "openai") {
-    const model = settings.model.trim() || "gpt-4o-mini";
-    const res = await corsSafeFetch(
-      "https://api.openai.com/v1/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${settings.apiKey.trim()}`,
-        },
-        body: JSON.stringify({
-          model,
-          max_tokens: 8,
-          messages: [{ role: "user", content: "Balas singkat: OK" }],
-        }),
-      }
-    );
+  // OpenAI
+  const model = settings.aiModel.trim() || "gpt-4o-mini";
+  const res = await corsSafeFetch(
+    "https://api.openai.com/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${settings.apiKey.trim()}`,
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 8,
+        messages: [{ role: "user", content: "Balas singkat: OK" }],
+      }),
+    }
+  );
+  const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
 
-    if (res.ok) {
-      return {
-        ok: true,
-        message: `Koneksi OpenAI berhasil memakai model "${model}".`,
-      };
-    }
-    const detail = await readApiErrorDetail(res);
-    return {
-      ok: false,
-      message: `OpenAI HTTP ${res.status}: ${detail}`,
-    };
-  }
-
-  // Ollama local API
-  const baseUrl = (
-    settings.ollamaBaseUrl.trim() || "http://localhost:11434"
-  ).replace(/\/+$/, "");
-  const model = settings.model.trim() || "llama3.2";
-  try {
-    const tagsRes = await corsSafeFetch(`${baseUrl}/api/tags`);
-    if (!tagsRes.ok) {
-      const detail = await readApiErrorDetail(tagsRes);
-      return {
-        ok: false,
-        message: `Ollama HTTP ${tagsRes.status}: ${detail}`,
-      };
-    }
-    const tagsData = (await tagsRes.json()) as {
-      models?: Array<{ name?: string }>;
-    };
-    const installed = (tagsData.models ?? [])
-      .map((m) => m.name ?? "")
-      .filter(Boolean);
-    const hasModel = installed.some(
-      (name) => name === model || name.startsWith(`${model}:`)
-    );
-    if (!hasModel) {
-      return {
-        ok: false,
-        message: `Ollama aktif, tetapi model "${model}" belum terpasang.`,
-        availableModels: installed.slice(0, 8),
-      };
-    }
+  if (res.ok) {
     return {
       ok: true,
-      message: `Koneksi Ollama lokal berhasil memakai model "${model}".`,
-      availableModels: installed.slice(0, 8),
-    };
-  } catch (err) {
-    const msg =
-      err instanceof Error ? err.message : "Tidak dapat menjangkau Ollama.";
-    return {
-      ok: false,
-      message: `Gagal terhubung ke Ollama (${baseUrl}): ${msg}`,
+      message: `Koneksi OpenAI terverifikasi (${model})`,
+      detail: `JSON Structured Output aktif · ${elapsed} ms${
+        settings.useLocalHeuristicFallback
+          ? " · Catatan: Matikan Mode Heuristik Lokal agar model AI dipakai saat evaluasi"
+          : ""
+      }`,
     };
   }
+  const detail = await readApiErrorDetail(res);
+  return {
+    ok: false,
+    message: `OpenAI HTTP ${res.status}`,
+    detail,
+  };
 }

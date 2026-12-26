@@ -1,37 +1,31 @@
 # Lensa Fokus (Smart Context Focus Assistant, Tauri v2)
 
-Aplikasi desktop pendamping fokus kerja kontekstual berbasis **Tauri v2 (Rust)** dan **React + TypeScript**. Menyaring perpindahan jendela secara bertahap lewat **3-Layer Funnel** (Aturan Lokal 0 ms, Evaluasi Teks AI, dan Visual Fallback JPEG di RAM) serta menampilkan pengingat bertahap pada **Floating Overlay** tembus klik.
+Aplikasi desktop pendamping fokus kerja kontekstual berbasis **Tauri v2 (Rust)** dan **React + TypeScript**. Menyaring perpindahan jendela secara bertahap lewat **3-Layer Funnel** (Aturan Lokal 0 ms, Evaluasi Teks AI / Heuristik Lokal, dan Visual Fallback JPEG di RAM) serta menampilkan pengingat bertahap pada **Floating Overlay** tembus klik.
 
 ## Struktur Proyek
 
-- `DESIGN.md`: Arah desain visual (*Calm Tactile Studio*), dial `ENERGY 1 / RHYTHM 2 / MOTION 2`, alasan keputusan satu baris, dan hasil uji rasio kontras WCAG AA.
-- `src/windows/Dashboard.tsx`: Jendela utama (`main`) untuk deklarasi target sesi, aliran log jendela teragregasi, pengelolaan aturan & privasi, laporan fokus harian, serta pengaturan AI.
-- `src/windows/Overlay.tsx`: Jendela asisten mengambang (`overlay`) tanpa dekorasi dengan mekanisme *click-through* otomatis yang baru menerima klik saat kartu intervensi Tahap 2/3 tampil.
-- `src/services/funnel.ts`: Logika 3-Layer Funnel, *Privacy Bypass*, cache lokal 20 menit, dan *8x8 perceptual image diff*.
-- `src/services/aiClient.ts`: Integrasi JSON terstruktur untuk Google Gemini, OpenAI, dan Ollama lokal melalui jalur HTTP bebas CORS (`@tauri-apps/plugin-http`).
-- `src/services/db.ts`: Penyimpanan SQLite (`@tauri-apps/plugin-sql`) dengan penulisan durasi teragregasi dan Tauri Store untuk API Key.
-- `src-tauri/src/tracker.rs`: Sensor jendela aktif tiap 2 detik (`active-win-pos-rs`) lengkap dengan filter *self-tracking*.
-- `src-tauri/src/capture.rs`: Tangkapan layar monitor utama (`xcap`), *downscale* 1024px, kompresi JPEG kualitas 55, dan *perceptual hash* murni di buffer RAM.
-- `src-tauri/src/lib.rs`: Registrasi plugin, *System Tray* (tetap berjalan saat dashboard ditutup), dan kontrol kursor overlay.
+- `DESIGN.md`: Sistem desain visual (*Warm Paper* & *Night Desk*), tata letak *cardless* dengan garis pemisah tipis (*hairline*), dan tipografi `Bricolage Grotesque`, `DM Sans`, serta `JetBrains Mono`.
+- `src/windows/Dashboard.tsx`: Shell aplikasi utama dengan bilah navigasi ikon ramping (*Slim Icon Rail*) untuk 6 alur utama:
+  - **Home** (`HomeView.tsx` & `HomeFullscreenMode.tsx`): Timer Pomodoro melingkar, penghitung sesi *live*, daftar tugas langkah prioritas, dan Mode Layar Penuh terbagi (*split workspace*).
+  - **Sesi & Daftar Kerja** (`WorkSessionsView.tsx`): Pengelolaan banyak sesi kerja beserta modal detail dan filter daftar tugas masing-masing.
+  - **Meja Fokus Kontekstual** (`FocusDeskView.tsx`): Pemantauan durasi sesi, monitor jendela aktif 3-Layer Funnel, panel uji simulasi sensor & eskalasi, serta tabel aliran jendela teragregasi.
+  - **Aturan & Privasi** (`RulesPrivacyView.tsx`): Papan Kanban 3 kolom (*Whitelist Kerja*, *Blacklist Distraksi*, *Filter Privasi Sensitif*) dengan *drag-and-drop*.
+  - **Ringkasan Harian** (`DailySummaryView.tsx`): Skor fokus harian, aplikasi pengganggu terbanyak, dan riwayat sesi tersimpan.
+  - **Pengaturan** (`SettingsView.tsx`): Terbagi menjadi 3 sub-menu (*Pengaturan AI*, *Pengaturan Pomodoro*, *Pengaturan Izin* termasuk pencabutan izin sementara 15 menit & proteksi proses sistem).
+- `src/windows/Overlay.tsx` & `src/components/FloatingOverlay.tsx`: Jendela asisten mengambang (`overlay`) tanpa dekorasi dengan mekanisme *click-through* otomatis yang baru menerima klik saat kartu intervensi Tahap 2/3 tampil, serta bingkai aksen terakota Tahap 3 opsional.
+- `src/engine/` & `src/services/`: Mesin sesi & 3-Layer Funnel, integrasi JSON terstruktur untuk Google Gemini, OpenAI, dan Ollama lokal (`@tauri-apps/plugin-http`), serta penyimpanan SQLite (`@tauri-apps/plugin-sql`) + Tauri Store (`@tauri-apps/plugin-store`).
+- `src-tauri/src/`: Sensor jendela aktif tiap 2 detik (`tracker.rs`), tangkapan layar monitor utama JPEG 1024px + *perceptual hash* 8×8 di RAM (`capture.rs`), dan *System Tray* (`lib.rs`).
 
-## Cara Menjalankan Pratinjau UI Sekarang (Tanpa Menunggu C++ Build Tools)
+## Cara Menjalankan Pratinjau UI (Web)
 
 ```powershell
-cd C:\Users\THINKPAD\.gemini\antigravity\scratch\focus-assistant
 npm run dev
 ```
 
-1. Buka `http://localhost:1420/?window=main` untuk jendela **Dashboard**.
-2. Buka `http://localhost:1420/?window=overlay` di tab kedua untuk jendela **Floating Overlay** (tersinkronisasi langsung antar jendela).
-3. Buka panel **Panel Uji Simulasi Sensor & Eskalasi** di Dashboard untuk menguji perpindahan jendela dan intervensi Tahap 1, 2, serta 3.
+1. Buka `http://localhost:1420/?window=main` untuk **Dashboard** (sudah dilengkapi pratinjau *Floating Overlay* langsung di kanan bawah).
+2. Opsional: buka `http://localhost:1420/?window=overlay` di tab terpisah untuk menguji sinkronisasi jendela *Overlay* mandiri.
 
-## Syarat Terakhir Menjalankan Aplikasi Desktop Native (`npm run tauri dev`)
-
-Rust (`rustc` & `cargo`) sudah terpasang di mesin ini. Sebelum menjalankan kompilasi Rust di Windows, aktifkan komponen C++ pada **Visual Studio Community 2026** Anda:
-
-1. Buka **Visual Studio Installer** -> klik **Modify** pada *Visual Studio Community 2026*.
-2. Centang workload **Desktop development with C++** (pastikan *MSVC v143/v145 x64/x86 build tools* dan *Windows 10/11 SDK* ikut terpilih).
-3. Setelah instalasi selesai, buka terminal baru di folder proyek ini lalu jalankan:
+## Cara Menjalankan Aplikasi Desktop Native (Tauri v2)
 
 ```powershell
 npm run tauri dev

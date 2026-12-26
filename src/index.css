@@ -3,52 +3,56 @@
 @tailwind utilities;
 
 @layer base {
-  :root,
-  [data-theme="light"] {
-    --bg-canvas: #F6F3EC;
-    --bg-surface: #FDFBF7;
-    --bg-subtle: #ECE7DC;
-    --text-primary: #1C1A17;
-    --text-secondary: #4F4A42;
-    --border-control: #787166;
-    --border-subtle: #857D71;
-    --accent-bg: #9E3B1B;
-    --accent-hover: #812E13;
-    --accent-fg: #FFFFFF;
-    --focus-ink: #164A2E;
-    --focus-bg: #E4F0E8;
-    --focus-border: #2B734B;
-    --drift-ink: #6E3E00;
-    --drift-bg: #F7EAD7;
-    --drift-border: #995800;
-    --focus-ring: #9E3B1B;
+  :root {
+    color-scheme: light;
+    --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+    --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+    --bg-canvas: #F7F4EF;
+    --bg-surface: #FFFFFF;
+    --bg-subtle: #EFECE5;
+    --border-hairline: #E2DDD3;
+    --text-primary: #1C1917;
+    --text-secondary: #57534E;
+    --text-muted: #635E58;
+    --accent-focus: #2D5A43;
+    --accent-focus-solid: #2D5A43;
+    --accent-focus-hover: #234735;
+    --accent-amber: #B45309;
+    --accent-terracotta: #B84A39;
+    --accent-privacy: #475569;
   }
 
-  [data-theme="dark"] {
-    --bg-canvas: #151412;
-    --bg-surface: #1F1D1A;
-    --bg-subtle: #2A2723;
-    --text-primary: #F3EFE6;
-    --text-secondary: #BEB7AA;
-    --border-control: #8C8579;
-    --border-subtle: #7E776C;
-    --accent-bg: #E58560;
-    --accent-hover: #F09875;
-    --accent-fg: #151412;
-    --focus-ink: #9CE0B8;
-    --focus-bg: #173223;
-    --focus-border: #55A678;
-    --drift-ink: #F5C478;
-    --drift-bg: #33230E;
-    --drift-border: #C98A2C;
-    --focus-ring: #E58560;
+  .dark {
+    color-scheme: dark;
+    --bg-canvas: #141210;
+    --bg-surface: #1C1916;
+    --bg-subtle: #25211D;
+    --border-hairline: #332E28;
+    --text-primary: #F4F1EA;
+    --text-secondary: #B5AEA4;
+    --text-muted: #8C857C;
+    --accent-focus: #63B98A;
+    --accent-focus-solid: #2E6F4E;
+    --accent-focus-hover: #265D41;
+    --accent-amber: #E59A38;
+    --accent-terracotta: #DC6A56;
+    --accent-privacy: #94A3B8;
   }
 
-  html {
-    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-    color: var(--text-primary);
+  html,
+  body {
+    font-family: var(--font-sans);
     background-color: var(--bg-canvas);
+    color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
+    transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .dark body {
+    letter-spacing: 0.008em;
   }
 
   html.overlay-window,
@@ -57,7 +61,13 @@
     overflow: hidden;
   }
 
-  /* Interaction affordances (R-39) */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
   a[href],
   button:not(:disabled),
   summary,
@@ -77,14 +87,16 @@
   textarea:disabled,
   [aria-disabled="true"] {
     cursor: not-allowed;
-    opacity: 0.65;
   }
 
-  /* Visible high-contrast keyboard focus indicator (>= 3:1, R-32) */
   :focus-visible {
-    outline: 2.5px solid var(--focus-ring);
+    outline: 2px solid var(--accent-focus);
     outline-offset: 2px;
   }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-reduced-motion: reduce) {
