@@ -1,0 +1,99 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root,
+  [data-theme="light"] {
+    --bg-canvas: #F6F3EC;
+    --bg-surface: #FDFBF7;
+    --bg-subtle: #ECE7DC;
+    --text-primary: #1C1A17;
+    --text-secondary: #4F4A42;
+    --border-control: #787166;
+    --border-subtle: #857D71;
+    --accent-bg: #9E3B1B;
+    --accent-hover: #812E13;
+    --accent-fg: #FFFFFF;
+    --focus-ink: #164A2E;
+    --focus-bg: #E4F0E8;
+    --focus-border: #2B734B;
+    --drift-ink: #6E3E00;
+    --drift-bg: #F7EAD7;
+    --drift-border: #995800;
+    --focus-ring: #9E3B1B;
+  }
+
+  [data-theme="dark"] {
+    --bg-canvas: #151412;
+    --bg-surface: #1F1D1A;
+    --bg-subtle: #2A2723;
+    --text-primary: #F3EFE6;
+    --text-secondary: #BEB7AA;
+    --border-control: #8C8579;
+    --border-subtle: #7E776C;
+    --accent-bg: #E58560;
+    --accent-hover: #F09875;
+    --accent-fg: #151412;
+    --focus-ink: #9CE0B8;
+    --focus-bg: #173223;
+    --focus-border: #55A678;
+    --drift-ink: #F5C478;
+    --drift-bg: #33230E;
+    --drift-border: #C98A2C;
+    --focus-ring: #E58560;
+  }
+
+  html {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: var(--text-primary);
+    background-color: var(--bg-canvas);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  html.overlay-window,
+  html.overlay-window body {
+    background-color: transparent !important;
+    overflow: hidden;
+  }
+
+  /* Interaction affordances (R-39) */
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  textarea:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: 0.65;
+  }
+
+  /* Visible high-contrast keyboard focus indicator (>= 3:1, R-32) */
+  :focus-visible {
+    outline: 2.5px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
