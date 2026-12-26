@@ -84,7 +84,7 @@ Hasil build berada di:
 3. Buka **Pengaturan → AI** jika ingin memakai Gemini, OpenAI, atau Ollama lokal (atau biarkan mode heuristik lokal aktif tanpa API key).
 4. Buka **Pengaturan → Izin** untuk mengatur masa toleransi, batas auto-close, dan **Mode Tutup Browser** (`Tab saja` atau `Jendela saja`).
 5. Kembali ke **Home** lalu tekan tombol **Play** untuk mulai sesi fokus dan mengaktifkan deteksi aktivitas.
-6. Menutup jendela utama (`X`) menyembunyikan dashboard dan overlay ke **system tray**; klik ikon tray untuk membuka kembali atau keluar dari aplikasi.
+6. Menutup jendela utama (`X`) menutup aplikasi beserta overlay dan tracker latar belakang secara total.
 
 ## Struktur Proyek
 
