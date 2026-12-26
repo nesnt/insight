@@ -1,38 +1,103 @@
-# Lensa Fokus (Smart Context Focus Assistant, Tauri v2)
+# Lensa Fokus
 
-Aplikasi desktop pendamping fokus kerja kontekstual berbasis **Tauri v2 (Rust)** dan **React + TypeScript**. Menyaring perpindahan jendela secara bertahap lewat **3-Layer Funnel** (Aturan Lokal 0 ms, Evaluasi Teks AI / Heuristik Lokal, dan Visual Fallback JPEG di RAM) serta menampilkan pengingat bertahap pada **Floating Overlay** tembus klik.
+Asisten fokus kerja kontekstual berbasis desktop (**Tauri v2 + Rust**) dan **React + TypeScript**. Memantau perpindahan jendela aktif melalui **3-Layer Funnel** (aturan lokal 0 ms, evaluasi teks AI / heuristik lokal, dan fallback visual JPEG di RAM) lalu menampilkan **Floating Overlay** maskot yang ringkas dan tembus klik.
 
-## Struktur Proyek
+Aplikasi mulai dalam kondisi bersih (tanpa data demo) dan tidak menjalankan deteksi atau log aktivitas sebelum sesi fokus dimulai secara manual.
 
-- `DESIGN.md`: Sistem desain visual (*Warm Paper* & *Night Desk*), tata letak *cardless* dengan garis pemisah tipis (*hairline*), dan tipografi `Bricolage Grotesque`, `DM Sans`, serta `JetBrains Mono`.
-- `src/windows/Dashboard.tsx`: Shell aplikasi utama dengan bilah navigasi ikon ramping (*Slim Icon Rail*) untuk 6 alur utama:
-  - **Home** (`HomeView.tsx` & `HomeFullscreenMode.tsx`): Timer Pomodoro melingkar, penghitung sesi *live*, daftar tugas langkah prioritas, dan Mode Layar Penuh terbagi (*split workspace*).
-  - **Sesi & Daftar Kerja** (`WorkSessionsView.tsx`): Pengelolaan banyak sesi kerja beserta modal detail dan filter daftar tugas masing-masing.
-  - **Meja Fokus Kontekstual** (`FocusDeskView.tsx`): Pemantauan durasi sesi, monitor jendela aktif 3-Layer Funnel, panel uji simulasi sensor & eskalasi, serta tabel aliran jendela teragregasi.
-  - **Aturan & Privasi** (`RulesPrivacyView.tsx`): Papan Kanban 3 kolom (*Whitelist Kerja*, *Blacklist Distraksi*, *Filter Privasi Sensitif*) dengan *drag-and-drop*.
-  - **Ringkasan Harian** (`DailySummaryView.tsx`): Skor fokus harian, aplikasi pengganggu terbanyak, dan riwayat sesi tersimpan.
-  - **Pengaturan** (`SettingsView.tsx`): Terbagi menjadi 3 sub-menu (*Pengaturan AI*, *Pengaturan Pomodoro*, *Pengaturan Izin* termasuk pencabutan izin sementara 15 menit & proteksi proses sistem).
-- `src/windows/Overlay.tsx` & `src/components/FloatingOverlay.tsx`: Jendela asisten mengambang (`overlay`) tanpa dekorasi dengan mekanisme *click-through* otomatis yang baru menerima klik saat kartu intervensi Tahap 2/3 tampil, serta bingkai aksen terakota Tahap 3 opsional.
-- `src/engine/` & `src/services/`: Mesin sesi & 3-Layer Funnel, integrasi JSON terstruktur untuk Google Gemini, OpenAI, dan Ollama lokal (`@tauri-apps/plugin-http`), serta penyimpanan SQLite (`@tauri-apps/plugin-sql`) + Tauri Store (`@tauri-apps/plugin-store`).
-- `src-tauri/src/`: Sensor jendela aktif tiap 2 detik (`tracker.rs`), tangkapan layar monitor utama JPEG 1024px + *perceptual hash* 8×8 di RAM (`capture.rs`), dan *System Tray* (`lib.rs`).
+## Fitur Utama
 
-## Cara Menjalankan Pratinjau UI (Web)
+- **Home & Pomodoro**: Timer Pomodoro dengan ring progres pixel, pengaturan cepat lewat modal, mode layar penuh, dan daftar tugas aktif.
+- **Sesi & Daftar Kerja**: Kelola beberapa sesi kerja beserta daftar tugas; tugas aktif & daftar belum selesai ikut dikirim sebagai konteks evaluasi AI.
+- **Meja Fokus & Log Aktivitas**: Pemantauan jendela aktif, simulasi sensor/eskalasi, dan log teragregasi. Hanya mencatat setelah tombol **Mulai** ditekan.
+- **Aturan & Privasi**: Papan Kanban 3 kolom (*Whitelist Kerja*, *Blacklist Distraksi*, *Filter Privasi Sensitif*) dengan drag-and-drop.
+- **Floating Overlay Maskot**: Kapsul ringkas (maskot + waktu) dengan ekspresi sesuai status, pop-up pesan saat distraksi, dan ikut tersembunyi saat jendela utama ditutup ke system tray.
+- **Tutup Tab / Jendela Browser**: Untuk browser (Chrome, Edge, Brave, Firefox, Opera, Vivaldi, Arc, Zen), pengguna dapat memilih **Tab saja** (`Ctrl+W`) atau **Jendela saja** (`WM_CLOSE`) di **Settings → Izin** agar tidak menutup seluruh browser. Timer distraksi tetap lanjut saat scroll ke video/tab distraksi lain (mis. YouTube Shorts).
+- **Ringkasan Harian**: Skor fokus harian, daftar pengganggu teratas, dan riwayat sesi tersimpan.
+
+## Tech Stack
+
+| Lapisan | Teknologi |
+| --- | --- |
+| Desktop & Backend | Tauri v2, Rust, `active-win-pos-rs`, `xcap`, `image`, Win32 API (via PowerShell untuk tutup tab/jendela browser) |
+| Frontend | React 18, TypeScript, Vite 6, Tailwind CSS 3, Zustand, Lucide React, Framer Motion |
+| Penyimpanan | SQLite (`@tauri-apps/plugin-sql`), Tauri Store (`@tauri-apps/plugin-store`), `localStorage` (mode web) |
+| Integrasi AI | Google Gemini, OpenAI, Ollama Lokal (`@tauri-apps/plugin-http`), fallback heuristik lokal |
+| Tipografi & Tema | `Pixelify Sans`, `Silkscreen`, `DM Sans`, `JetBrains Mono` (mode *Warm Stone* terang & *Charcoal* gelap) |
+
+## Petunjuk Instalasi
+
+### Prasyarat
+
+- **Node.js** 18+ dan `npm`
+- **Rust** (`rustup`)
+- **Compiler Windows** (pilih salah satu):
+  - **Rust GNU + WinLibs MinGW-w64**:
+    ```powershell
+    winget install BrechtSanders.WinLibs.POSIX.UCRT
+    ```
+  - **Rust MSVC + Visual Studio Build Tools** (*Desktop development with C++*):
+    ```powershell
+    rustup toolchain install stable-x86_64-pc-windows-msvc
+    rustup default stable-x86_64-pc-windows-msvc
+    ```
+
+### Clone & Install Dependency
+
+```powershell
+git clone https://github.com/nesnt/insight.git
+cd insight
+npm install
+```
+
+## Cara Menjalankan & Penggunaan
+
+### 1. Mode Pratinjau Web
 
 ```powershell
 npm run dev
 ```
 
-1. Buka `http://localhost:1420/?window=main` untuk **Dashboard** (sudah dilengkapi pratinjau *Floating Overlay* langsung di kanan bawah).
-2. Opsional: buka `http://localhost:1420/?window=overlay` di tab terpisah untuk menguji sinkronisasi jendela *Overlay* mandiri.
+Buka `http://localhost:1420/?window=main` (pratinjau *Floating Overlay* tampil di kanan bawah). Untuk menguji jendela overlay terpisah, buka `http://localhost:1420/?window=overlay`.
 
-## Cara Menjalankan Aplikasi Desktop Native (Tauri v2)
+> Catatan: Sensor OS, tangkapan layar RAM, SQLite native, system tray, dan aksi tutup tab/aplikasi hanya aktif pada mode desktop Tauri.
+
+### 2. Mode Desktop Native (Tauri v2)
 
 ```powershell
 npm run tauri dev
 ```
 
-Untuk membuat installer produksi (`.msi` / `.exe`):
+### 3. Build Produksi (`.exe` & Installer NSIS)
 
 ```powershell
 npm run tauri build
+```
+
+Hasil build berada di:
+- Executable langsung: `src-tauri/target/release/focus-assistant.exe`
+- Installer Windows: `src-tauri/target/release/bundle/nsis/Lensa Fokus_0.1.0_x64-setup.exe`
+
+### Alur Penggunaan Singkat
+
+1. Buka **Sesi & Daftar Kerja** untuk membuat target kerja dan daftar tugas.
+2. Buka **Aturan & Privasi** untuk menambah whitelist, blacklist (mis. `YouTube Shorts`), dan pola privasi.
+3. Buka **Pengaturan → AI** jika ingin memakai Gemini, OpenAI, atau Ollama lokal (atau biarkan mode heuristik lokal aktif tanpa API key).
+4. Buka **Pengaturan → Izin** untuk mengatur masa toleransi, batas auto-close, dan **Mode Tutup Browser** (`Tab saja` atau `Jendela saja`).
+5. Kembali ke **Home** lalu tekan tombol **Play** untuk mulai sesi fokus dan mengaktifkan deteksi aktivitas.
+6. Menutup jendela utama (`X`) menyembunyikan dashboard dan overlay ke **system tray**; klik ikon tray untuk membuka kembali atau keluar dari aplikasi.
+
+## Struktur Proyek
+
+```text
+src/
+  windows/      # Shell Dashboard dan jendela Overlay mandiri
+  components/   # Home, Sesi Kerja, Meja Fokus, Aturan, Ringkasan, Pengaturan, Maskot & Loader
+  store/        # State global Zustand & sinkronisasi antar jendela
+  engine/       # Mesin sesi dan 3-Layer Funnel
+  services/     # SQLite/Store persistence, klien AI, dan bridge Tauri
+  types/        # Definisi tipe TypeScript
+src-tauri/
+  src/          # Tracker OS (tracker.rs), tangkapan layar RAM (capture.rs), tray & window (lib.rs)
+  icons/        # Ikon aplikasi desktop
+public/assets/  # Aset pixel sidebar dan sprite maskot
 ```
