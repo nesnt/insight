@@ -772,6 +772,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </button>
                   </div>
                 ))}
+
+                {/* Browser Auto-Close Target Mode */}
+                <div className="py-4 last:pb-0 flex flex-wrap items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[var(--text-primary)]">
+                      Mode Tutup Browser
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                      Tab saja (Ctrl+W) atau satu jendela browser terkait.
+                    </p>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Mode tutup browser"
+                    className="inline-flex rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 shrink-0"
+                  >
+                    {(
+                      [
+                        { id: 'tab', label: 'Tab saja' },
+                        { id: 'window', label: 'Jendela saja' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (settings.browserCloseMode ?? 'tab') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => onUpdateSettings({ browserCloseMode: opt.id })}
+                          className={`px-3 py-1.5 rounded-[3px] font-pixel text-[11px] font-semibold tracking-wide transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)] ${
+                            active
+                              ? 'bg-[var(--accent-focus-solid)] text-white'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </section>
 

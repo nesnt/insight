@@ -173,8 +173,13 @@ export function isProtectedSystemProcess(processName: string, processId?: number
   return false;
 }
 
-export function buildCacheKey(target: string, appName: string, windowTitle: string): string {
-  return `${target.trim().toLowerCase()}||${appName.trim().toLowerCase()}||${windowTitle.trim().toLowerCase()}`;
+export function buildCacheKey(
+  target: string,
+  appName: string,
+  windowTitle: string,
+  currentTask = ''
+): string {
+  return `${target.trim().toLowerCase()}||${currentTask.trim().toLowerCase()}||${appName.trim().toLowerCase()}||${windowTitle.trim().toLowerCase()}`;
 }
 
 export function buildWindowKey(appName: string, windowTitle: string): string {
@@ -191,6 +196,9 @@ function tokenize(text: string): string[] {
 
 export interface EvaluateContextParams {
   target: string;
+  sessionDescription?: string;
+  currentTask?: string;
+  pendingTasks?: string[];
   windowSample: WindowSample;
   rules: RuleItem[];
   cache: Map<string, FunnelCacheEntry>;
@@ -208,6 +216,7 @@ export interface EvaluateContextParams {
 export function evaluateLayer1Only(params: EvaluateContextParams): FunnelDecision | null {
   const {
     target,
+    currentTask = '',
     windowSample,
     rules,
     cache,
@@ -345,7 +354,7 @@ export function evaluateLayer1Only(params: EvaluateContextParams): FunnelDecisio
   }
 
   // Layer 1c: Cache Lokal (TTL 20 menit)
-  const cacheKey = buildCacheKey(target, windowSample.appName, windowSample.windowTitle);
+  const cacheKey = buildCacheKey(target, windowSample.appName, windowSample.windowTitle, currentTask);
   const cached = cache.get(cacheKey);
   if (cached && nowMs - cached.cachedAtMs < CACHE_TTL_MS) {
     return {
@@ -373,6 +382,9 @@ export function evaluateLayer1Only(params: EvaluateContextParams): FunnelDecisio
 export function evaluateWindowContext(params: EvaluateContextParams): FunnelDecision {
   const {
     target,
+    sessionDescription = '',
+    currentTask = '',
+    pendingTasks = [],
     windowSample,
     cache,
     recentHistoryTitles,
@@ -385,14 +397,17 @@ export function evaluateWindowContext(params: EvaluateContextParams): FunnelDeci
   if (layer1Hit) return layer1Hit;
 
   const combinedText = `${windowSample.appName} ${windowSample.windowTitle} ${windowSample.processName}`.toLowerCase();
-  const cacheKey = buildCacheKey(target, windowSample.appName, windowSample.windowTitle);
+  const cacheKey = buildCacheKey(target, windowSample.appName, windowSample.windowTitle, currentTask);
 
   // Layer 2: Evaluasi Teks AI / Heuristik Kata Kunci Lokal
   const normalizedTitle = windowSample.windowTitle.trim().toLowerCase();
   const isGenericTitle =
     GENERIC_AMBIGUOUS_TITLES.has(normalizedTitle) || normalizedTitle.length <= 8;
 
-  const targetTokens = tokenize(target);
+  const targetContextText = [target, sessionDescription, currentTask, ...pendingTasks.slice(0, 5)]
+    .filter(Boolean)
+    .join(' ');
+  const targetTokens = tokenize(targetContextText);
   const windowTokens = tokenize(`${windowSample.appName} ${windowSample.windowTitle}`);
   const overlap = targetTokens.filter((token) => windowTokens.includes(token));
 

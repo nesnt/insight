@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -13,11 +13,13 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Settings,
   SkipForward,
   Target,
   Trash2,
   X,
 } from 'lucide-react';
+import { PixelProgressRing } from './PixelProgressRing';
 import {
   AppSettings,
   FunnelDecision,
@@ -54,6 +56,7 @@ interface HomeViewProps {
   onOpenFocusDesk: () => void;
   onOpenWorkSessions: () => void;
   onEnterFullscreen: () => void;
+  onUpdateSettings: (partial: Partial<AppSettings>) => void;
 }
 
 const PHASE_LABELS: Record<PomodoroPhase, string> = {
@@ -89,6 +92,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenFocusDesk,
   onOpenWorkSessions,
   onEnterFullscreen,
+  onUpdateSettings,
 }) => {
   const [editingTarget, setEditingTarget] = useState(false);
   const [targetDraft, setTargetDraft] = useState(target);
@@ -96,12 +100,34 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [taskError, setTaskError] = useState<string | null>(null);
+  const [pomoSettingsOpen, setPomoSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!pomoSettingsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPomoSettingsOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pomoSettingsOpen]);
+
+  const handleNumberChange = (
+    field: keyof AppSettings,
+    raw: string,
+    min: number,
+    max: number
+  ) => {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isNaN(parsed)) {
+      onUpdateSettings({ [field]: min } as Partial<AppSettings>);
+      return;
+    }
+    const clamped = Math.min(max, Math.max(min, parsed));
+    onUpdateSettings({ [field]: clamped } as Partial<AppSettings>);
+  };
 
   const safeTotal = Math.max(1, pomodoroTotalSec);
   const elapsedRatio = Math.min(1, Math.max(0, 1 - pomodoroRemainingSec / safeTotal));
-  const ringRadius = 96;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringDashOffset = ringCircumference * (1 - elapsedRatio);
 
   const completedCount = tasks.filter((t) => t.completed).length;
   const progressPct = tasks.length > 0 ? Math.round((completedCount / tasks.length) * 100) : 0;
@@ -206,48 +232,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
               })}
             </div>
 
-            {/* Circular Timer */}
-            <div className="my-8 flex flex-col items-center justify-center">
-              <div className="relative flex items-center justify-center">
-                <svg
-                  className="h-60 w-60 -rotate-90"
-                  viewBox="0 0 220 220"
-                  aria-hidden="true"
-                >
-                  <circle
-                    cx="110"
-                    cy="110"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="var(--border-hairline)"
-                    strokeWidth="6"
-                  />
-                  <circle
-                    cx="110"
-                    cy="110"
-                    r={ringRadius}
-                    fill="none"
-                    stroke={
-                      pomodoroPhase === 'focus'
-                        ? 'var(--accent-focus)'
-                        : 'var(--accent-amber)'
-                    }
-                    strokeWidth="6"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCircumference}
-                    strokeDashoffset={ringDashOffset}
-                    className="transition-all duration-300"
-                  />
-                </svg>
+            {/* Pixelated Circular Timer + Quick Settings Trigger */}
+            <div className="relative my-6 flex flex-col items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setPomoSettingsOpen(true)}
+                aria-label="Atur durasi Pomodoro"
+                title="Pengaturan Pomodoro"
+                className="pixel-btn absolute right-0 top-0 inline-flex h-9 w-9 items-center justify-center rounded-[4px] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent-focus)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
+              >
+                <Settings className="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              <div className="relative flex items-center justify-center mt-2">
+                <PixelProgressRing
+                  elapsedRatio={elapsedRatio}
+                  activeColor={
+                    pomodoroPhase === 'focus'
+                      ? 'var(--accent-focus)'
+                      : 'var(--accent-amber)'
+                  }
+                  sizeClass="h-60 w-60"
+                  segments={36}
+                  radius={96}
+                  blockSize={9}
+                />
 
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-                  <span className="text-xs font-medium text-[var(--text-muted)] inline-flex items-center gap-1.5">
+                  <span className="font-pixel text-[10px] tracking-tight text-[var(--text-muted)] inline-flex items-center gap-1.5">
                     {pomodoroPhase !== 'focus' ? (
                       <Coffee className="h-3.5 w-3.5 text-[var(--accent-amber)]" aria-hidden="true" />
                     ) : (
                       <span
                         aria-hidden="true"
-                        className={`h-1.5 w-1.5 rounded-full ${
+                        className={`h-2 w-2 ${
                           pomodoroRunning ? 'bg-[var(--accent-focus)]' : 'bg-[var(--text-muted)]'
                         }`}
                       />
@@ -256,7 +274,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </span>
                   <span
                     data-testid="home-pomodoro-clock"
-                    className="mt-1 font-mono text-5xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]"
+                    className="mt-1.5 font-display text-5xl sm:text-[54px] font-bold tracking-tight tabular-nums text-[var(--text-primary)] leading-none"
                   >
                     {formatClockTimer(pomodoroRemainingSec)}
                   </span>
@@ -271,7 +289,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onClick={onResetPhase}
                 aria-label="Atur ulang timer"
                 title="Reset"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
+                className="pixel-btn inline-flex h-11 w-11 items-center justify-center rounded-[4px] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -281,7 +299,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onClick={onTogglePomodoro}
                 aria-label={pomodoroRunning ? 'Jeda timer' : 'Lanjutkan timer'}
                 title={pomodoroRunning ? 'Jeda' : 'Mulai'}
-                className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-focus-solid)] hover:bg-[var(--accent-focus-hover)] text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
+                className="pixel-btn inline-flex h-12 w-12 items-center justify-center rounded-[4px] bg-[var(--accent-focus-solid)] hover:bg-[var(--accent-focus-hover)] border-[var(--accent-focus-hover)] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
               >
                 {pomodoroRunning ? (
                   <Pause className="h-5 w-5" aria-hidden="true" />
@@ -295,7 +313,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onClick={onSkipPhase}
                 aria-label="Lewati ke fase berikutnya"
                 title="Lewati"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
+                className="pixel-btn inline-flex h-11 w-11 items-center justify-center rounded-[4px] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
               >
                 <SkipForward className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -522,7 +540,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             <span
                               aria-label="Tugas aktif"
                               title="Aktif"
-                              className="h-2 w-2 rounded-full bg-[var(--accent-focus)] shrink-0"
+                              className="h-2 w-2 bg-[var(--accent-focus)] shrink-0"
                             />
                           )}
                           <p
@@ -568,20 +586,168 @@ export const HomeView: React.FC<HomeViewProps> = ({
             )}
           </div>
 
-          {/* Slim Progress Bar */}
+          {/* Segmented Pixel Progress Bar */}
           <div className="mt-8 pt-4 border-t border-[var(--border-hairline)] flex items-center gap-3">
-            <div className="flex-1 h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+            <div className="flex-1 h-2.5 bg-[var(--bg-subtle)] border border-[var(--border-hairline)] overflow-hidden p-[1px]">
               <div
-                className="h-full rounded-full bg-[var(--accent-focus)] transition-all duration-200"
+                className="h-full pixel-bar-fill text-[var(--accent-focus)] transition-all duration-200"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
-            <span className="font-mono text-xs tabular-nums font-medium text-[var(--text-secondary)] shrink-0">
+            <span className="font-pixel text-[10px] tabular-nums text-[var(--text-secondary)] shrink-0">
               {progressPct}%
             </span>
           </div>
         </section>
       </div>
+
+      {/* Quick Pomodoro Settings Modal */}
+      {pomoSettingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          data-testid="pomodoro-settings-modal-overlay"
+        >
+          <button
+            type="button"
+            aria-label="Tutup modal pengaturan Pomodoro"
+            onClick={() => setPomoSettingsOpen(false)}
+            className="fixed inset-0 bg-black/50 backdrop-blur-[2px] cursor-default"
+          />
+
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="quick-pomo-modal-title"
+            className="relative z-10 w-full max-w-sm rounded-[6px] pixel-card bg-[var(--bg-surface)] text-[var(--text-primary)] p-5 space-y-5"
+          >
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-hairline)]">
+              <div className="flex items-center gap-2">
+                <Settings className="h-4 w-4 text-[var(--accent-focus)]" aria-hidden="true" />
+                <h3
+                  id="quick-pomo-modal-title"
+                  className="font-display text-lg font-bold tracking-tight text-[var(--text-primary)]"
+                >
+                  Pomodoro
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPomoSettingsOpen(false)}
+                aria-label="Tutup"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="quick-pomo-focus"
+                  className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+                >
+                  Fokus (mnt)
+                </label>
+                <input
+                  id="quick-pomo-focus"
+                  type="number"
+                  min={1}
+                  max={120}
+                  value={settings.pomodoroFocusMin}
+                  onChange={(e) => handleNumberChange('pomodoroFocusMin', e.target.value, 1, 120)}
+                  className="w-full rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-sm tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="quick-pomo-short"
+                  className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+                >
+                  Ist. Pendek (mnt)
+                </label>
+                <input
+                  id="quick-pomo-short"
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={settings.pomodoroShortBreakMin}
+                  onChange={(e) =>
+                    handleNumberChange('pomodoroShortBreakMin', e.target.value, 1, 30)
+                  }
+                  className="w-full rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-sm tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="quick-pomo-long"
+                  className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+                >
+                  Ist. Panjang (mnt)
+                </label>
+                <input
+                  id="quick-pomo-long"
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={settings.pomodoroLongBreakMin}
+                  onChange={(e) =>
+                    handleNumberChange('pomodoroLongBreakMin', e.target.value, 1, 60)
+                  }
+                  className="w-full rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-sm tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="quick-pomo-cycles"
+                  className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+                >
+                  Siklus
+                </label>
+                <input
+                  id="quick-pomo-cycles"
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={settings.pomodoroCyclesBeforeLongBreak}
+                  onChange={(e) =>
+                    handleNumberChange('pomodoroCyclesBeforeLongBreak', e.target.value, 1, 10)
+                  }
+                  className="w-full rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-sm tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
+                />
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({
+                    pomodoroFocusMin: 25,
+                    pomodoroShortBreakMin: 5,
+                    pomodoroLongBreakMin: 15,
+                    pomodoroCyclesBeforeLongBreak: 4,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Default</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPomoSettingsOpen(false)}
+                className="pixel-btn px-4 py-1.5 rounded-[4px] bg-[var(--accent-focus-solid)] hover:bg-[var(--accent-focus-hover)] border-[var(--accent-focus-hover)] text-white font-pixel text-[10px]"
+              >
+                SELESAI
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

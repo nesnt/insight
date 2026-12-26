@@ -339,9 +339,9 @@ export const WorkSessionsView: React.FC<WorkSessionsViewProps> = ({
                     aria-haspopup="dialog"
                     aria-expanded={isSelected}
                     data-testid={`session-card-${session.id}`}
-                    className={`group w-full text-left flex flex-col justify-between rounded-xl border p-5 transition-[border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)] ${
+                    className={`group w-full text-left flex flex-col justify-between rounded-[6px] pixel-card p-5 transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)] ${
                       isActive
-                        ? 'border-[var(--accent-focus)]/70 bg-[var(--bg-surface)] hover:border-[var(--accent-focus)]'
+                        ? 'border-[var(--accent-focus)] bg-[var(--bg-surface)]'
                         : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--text-muted)]/70'
                     }`}
                   >
@@ -350,7 +350,7 @@ export const WorkSessionsView: React.FC<WorkSessionsViewProps> = ({
                         <span className="inline-flex items-center gap-1.5">
                           <span
                             aria-hidden="true"
-                            className={`h-2 w-2 rounded-full ${
+                            className={`h-2 w-2 ${
                               isActive
                                 ? 'bg-[var(--accent-focus)]'
                                 : 'bg-[var(--border-hairline)]'
@@ -382,9 +382,9 @@ export const WorkSessionsView: React.FC<WorkSessionsViewProps> = ({
                     </div>
 
                     <div className="mt-5 pt-3.5 border-t border-[var(--border-hairline)] space-y-2.5">
-                      <div className="h-1 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                      <div className="h-2 w-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] overflow-hidden p-[1px]">
                         <div
-                          className="h-full rounded-full bg-[var(--accent-focus)] transition-all duration-200"
+                          className="h-full pixel-bar-fill text-[var(--accent-focus)] transition-all duration-200"
                           style={{ width: `${progress.percent}%` }}
                         />
                       </div>

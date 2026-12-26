@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Clock,
   Cpu,
-  Eye,
   Home,
   ListTodo,
   Moon,
@@ -16,6 +15,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import { MascotAvatar } from './MascotAvatar';
 import { SettingsSubTab, TabId, ThemeMode } from '../types/lensa';
 
 interface SidebarProps {
@@ -98,41 +98,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Slim Icon Rail (64px wide) */}
+      {/* Desktop Slim Icon Rail (68px wide) with Pixel Tree Artwork */}
       <aside
         aria-label="Bilah navigasi utama"
         data-testid="slim-navbar"
-        className="hidden lg:flex w-16 shrink-0 flex-col items-center justify-between border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] h-screen sticky top-0 py-5 z-30 select-none"
+        className="hidden lg:flex w-[68px] shrink-0 flex-col items-center justify-between border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] h-screen sticky top-0 py-5 z-30 select-none overflow-visible"
       >
-        {/* Top Brand Mark */}
-        <button
-          type="button"
-          onClick={() => {
-            setSettingsMenuOpen(false);
-            onSelectTab('home');
-          }}
-          aria-label="Lensa Fokus: Kembali ke Home"
-          title="Lensa Fokus"
-          className="group relative flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
+        {/* Pixel Tree Backdrop (switches automatically with Light / Dark mode) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-[434px] overflow-hidden z-0"
         >
-          <span
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-focus-solid)] text-white shadow-xs"
-            aria-hidden="true"
-          >
-            <Eye className="h-4 w-4" />
-          </span>
-          <span
-            role="tooltip"
-            className="pointer-events-none absolute left-full ml-3 px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] shadow-md opacity-0 translate-x-[-4px] group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0 transition-all duration-150 whitespace-nowrap z-50"
-          >
-            Lensa Fokus
-          </span>
-        </button>
+          <img
+            src={
+              isDark
+                ? '/assets/pixel/sidebar_dark.webp'
+                : '/assets/pixel/sidebar_light.webp'
+            }
+            alt=""
+            width={420}
+            height={887}
+            className="pixelated h-full w-[434px] max-w-none object-cover object-[left_20%] opacity-95"
+          />
+        </div>
+
+        {/* Top spacer so nav icons remain balanced below the canopy */}
+        <div aria-hidden="true" className="h-10 shrink-0" />
 
         {/* Vertically Centered Icon Navigation Stack */}
         <nav
           aria-label="Navigasi utama"
-          className="flex flex-col items-center gap-2 w-full"
+          className="relative z-10 flex flex-col items-center gap-2 w-full"
         >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -153,7 +149,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span
                     aria-hidden="true"
                     data-testid={`nav-indicator-${item.id}`}
-                    className="absolute right-0 top-1/2 -translate-y-1/2 h-7 w-[2.5px] rounded-l-full bg-[var(--accent-focus)]"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 h-6 w-[3px] bg-[var(--accent-focus)]"
                   />
                 )}
 
@@ -164,10 +160,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   aria-expanded={isSettingsItem ? settingsMenuOpen : undefined}
                   aria-haspopup={isSettingsItem ? 'menu' : undefined}
                   aria-label={item.label}
-                  className={`group relative flex h-11 w-11 items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)] ${
+                  className={`group relative flex h-10 w-10 items-center justify-center rounded-[4px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)] ${
                     isActive
-                      ? 'text-[var(--accent-focus)] bg-[var(--bg-subtle)]/75'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]/60'
+                      ? 'text-[var(--accent-focus)] bg-[var(--bg-surface)] shadow-pixel-sm border border-[var(--accent-focus)]'
+                      : 'text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-pixel-sm hover:border-[var(--text-muted)]'
                   }`}
                 >
                   <Icon className="h-[19px] w-[19px]" />
@@ -239,7 +235,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
 
         {/* Bottom Zone: Theme Icon + Mini Pill Toggle Switch */}
-        <div className="flex flex-col items-center gap-2">
+        <div className="relative z-10 flex flex-col items-center gap-2">
           <button
             type="button"
             role="switch"
@@ -250,7 +246,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 : 'Mode Warm Paper aktif, ganti ke Night Desk'
             }
             onClick={handleToggleTheme}
-            className="group relative flex flex-col items-center gap-2 py-1.5 px-2 rounded-xl hover:bg-[var(--bg-subtle)]/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
+            className="group relative flex flex-col items-center gap-1.5 py-2 px-2 rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-pixel-sm hover:border-[var(--text-muted)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
           >
             {isDark ? (
               <Moon className="h-[18px] w-[18px] text-[var(--accent-focus)]" />
@@ -295,12 +291,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="flex items-center justify-between px-5 py-5 border-b border-[var(--border-hairline)]">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-focus-solid)] text-white"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-pixel-sm"
                     aria-hidden="true"
                   >
-                    <Eye className="h-4 w-4" />
+                    <MascotAvatar mood="sigma" className="h-8 w-8" />
                   </span>
-                  <span className="font-[family-name:var(--font-display)] text-lg font-semibold tracking-tight whitespace-nowrap truncate">
+                  <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap truncate">
                     Lensa Fokus
                   </span>
                 </div>

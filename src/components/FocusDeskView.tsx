@@ -8,11 +8,11 @@ import {
   Clock,
   Eye,
   FlaskConical,
-  Loader2,
   Lock,
   Search,
   Sliders,
 } from 'lucide-react';
+import { MascotLoader } from './MascotLoader';
 import {
   ActivityClassification,
   AggregatedLogEntry,
@@ -225,10 +225,7 @@ export const FocusDeskView: React.FC<FocusDeskViewProps> = ({
           </h2>
           <div className="flex items-center gap-2 text-xs">
             {isEvaluatingAi ? (
-              <span className="font-medium text-[var(--text-secondary)] flex items-center gap-1.5">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-focus)]" />
-                <span>Mengevaluasi konteks AI...</span>
-              </span>
+              <MascotLoader variant="inline" label="Evaluasi AI..." />
             ) : (
               <>
                 <span className={`font-semibold flex items-center gap-1 ${activeMeta.colorClass}`}>
@@ -314,15 +311,15 @@ export const FocusDeskView: React.FC<FocusDeskViewProps> = ({
             }
             aria-valuemin={0}
             aria-valuemax={100}
-            className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden"
+            className="h-2.5 w-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] overflow-hidden p-[1px]"
           >
             <div
-              className={`h-full rounded-full transition-all duration-200 ${
+              className={`h-full pixel-bar-fill transition-all duration-200 ${
                 activeStage === 'stage3'
-                  ? 'bg-[var(--accent-terracotta)]'
+                  ? 'text-[var(--accent-terracotta)]'
                   : decision.classification === 'distraction'
-                  ? 'bg-[var(--accent-amber)]'
-                  : 'bg-[var(--accent-focus)]'
+                  ? 'text-[var(--accent-amber)]'
+                  : 'text-[var(--accent-focus)]'
               }`}
               style={{
                 width: `${

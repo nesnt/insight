@@ -4,6 +4,9 @@ import { corsSafeFetch } from "./tauriBridge";
 
 export interface ContextRequestInput {
   sessionGoal: string;
+  sessionDescription?: string;
+  currentTask?: string;
+  pendingTasks?: string[];
   appName: string;
   windowTitle: string;
   recentHistory: string[];
@@ -65,6 +68,18 @@ export async function evaluateWithAi(
 
   const userPrompt = [
     `Target Sesi Kerja: "${input.sessionGoal}"`,
+    input.sessionDescription?.trim()
+      ? `Deskripsi Sesi: "${input.sessionDescription.trim()}"`
+      : null,
+    input.currentTask?.trim()
+      ? `Tugas Sedang Dikerjakan: "${input.currentTask.trim()}"`
+      : null,
+    input.pendingTasks && input.pendingTasks.length > 0
+      ? `Daftar Tugas Belum Selesai: ${input.pendingTasks
+          .slice(0, 5)
+          .map((t) => `"${t}"`)
+          .join(", ")}`
+      : null,
     `Aplikasi Aktif: "${input.appName}"`,
     `Judul Jendela: "${input.windowTitle}"`,
     input.recentHistory.length > 0
@@ -73,7 +88,9 @@ export async function evaluateWithAi(
     input.screenshotBase64Jpeg
       ? "Gambar terlampir adalah tangkapan layar saat ini (Layer 3). Tentukan status akhir dengan needs_screenshot: false."
       : "Evaluasi dari teks judul terlebih dahulu (Layer 2). Set needs_screenshot: true hanya jika judul terlalu kabur.",
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   if (settings.aiProvider === "gemini") {
     const model = (settings.aiModel.trim() || "gemini-2.5-flash").replace(

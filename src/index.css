@@ -5,40 +5,52 @@
 @layer base {
   :root {
     color-scheme: light;
-    --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+    --font-pixel: "Silkscreen", "Pixelify Sans", ui-monospace, monospace;
+    --font-display: "Pixelify Sans", "DM Sans", ui-sans-serif, system-ui, sans-serif;
     --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-    --bg-canvas: #F7F4EF;
+    /* Warm stone editorial palette inspired by cofounder.co */
+    --bg-canvas: #F5F5F4;
     --bg-surface: #FFFFFF;
-    --bg-subtle: #EFECE5;
-    --border-hairline: #E2DDD3;
-    --text-primary: #1C1917;
-    --text-secondary: #57534E;
-    --text-muted: #635E58;
-    --accent-focus: #2D5A43;
-    --accent-focus-solid: #2D5A43;
-    --accent-focus-hover: #234735;
+    --bg-subtle: #EBEAE6;
+    --border-hairline: #DDDBD5;
+    --pixel-shadow: rgba(28, 28, 28, 0.14);
+    --text-primary: #1C1C1C;
+    --text-secondary: #4B4B47;
+    --text-muted: #5F5F5A;
+    --accent-focus: #1F6F4E;
+    --accent-focus-solid: #1F6F4E;
+    --accent-focus-hover: #17563C;
+    --accent-cta: #1C1C1C;
+    --accent-cta-hover: #333330;
     --accent-amber: #B45309;
     --accent-terracotta: #B84A39;
     --accent-privacy: #475569;
+    --dither-a: rgba(28, 28, 28, 0.10);
+    --dither-b: rgba(31, 111, 78, 0.16);
   }
 
   .dark {
     color-scheme: dark;
-    --bg-canvas: #141210;
-    --bg-surface: #1C1916;
-    --bg-subtle: #25211D;
-    --border-hairline: #332E28;
-    --text-primary: #F4F1EA;
-    --text-secondary: #B5AEA4;
-    --text-muted: #8C857C;
-    --accent-focus: #63B98A;
-    --accent-focus-solid: #2E6F4E;
-    --accent-focus-hover: #265D41;
-    --accent-amber: #E59A38;
-    --accent-terracotta: #DC6A56;
+    --bg-canvas: #121211;
+    --bg-surface: #1A1A18;
+    --bg-subtle: #242421;
+    --border-hairline: #32322E;
+    --pixel-shadow: rgba(0, 0, 0, 0.55);
+    --text-primary: #F5F5F4;
+    --text-secondary: #BDBDB6;
+    --text-muted: #989890;
+    --accent-focus: #4ADE80;
+    --accent-focus-solid: #1F6F4E;
+    --accent-focus-hover: #185A3F;
+    --accent-cta: #F5F5F4;
+    --accent-cta-hover: #E2E2DE;
+    --accent-amber: #F59E0B;
+    --accent-terracotta: #F87171;
     --accent-privacy: #94A3B8;
+    --dither-a: rgba(245, 245, 244, 0.08);
+    --dither-b: rgba(74, 222, 128, 0.18);
   }
 
   html,
@@ -49,10 +61,6 @@
     -webkit-font-smoothing: antialiased;
     transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
       color 180ms cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  .dark body {
-    letter-spacing: 0.008em;
   }
 
   html.overlay-window,
@@ -66,6 +74,7 @@
   h3 {
     font-family: var(--font-display);
     text-wrap: balance;
+    letter-spacing: -0.01em;
   }
 
   a[href],
@@ -97,6 +106,70 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Signature stepped pixel-dither divider inspired by cofounder.co */
+.pixel-dither-edge {
+  height: 8px;
+  width: 100%;
+  background-image:
+    linear-gradient(90deg, var(--dither-a) 0 8px, transparent 8px 16px, var(--dither-b) 16px 24px, transparent 24px 32px),
+    linear-gradient(90deg, transparent 0 4px, var(--dither-a) 4px 12px, transparent 12px 20px, var(--dither-a) 20px 28px);
+  background-size: 32px 4px, 32px 4px;
+  background-position: 0 0, 0 4px;
+  background-repeat: repeat-x;
+  image-rendering: pixelated;
+}
+
+/* Crisp segmented pixel progress fill */
+.pixel-bar-fill {
+  background-image: repeating-linear-gradient(
+    90deg,
+    currentColor 0 8px,
+    transparent 8px 10px
+  );
+  image-rendering: pixelated;
+}
+
+/* Subtle crisp pixel surface card */
+.pixel-card {
+  border: 1.5px solid var(--border-hairline);
+  box-shadow: 2px 2px 0 0 var(--pixel-shadow);
+}
+
+/* Subtle crisp pixel button press */
+.pixel-btn {
+  border: 1.5px solid var(--border-hairline);
+  box-shadow: 2px 2px 0 0 var(--pixel-shadow);
+  transition: transform 90ms ease, box-shadow 90ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.pixel-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 0 var(--pixel-shadow);
+}
+
+.pixel-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 0 0 0 0 var(--pixel-shadow);
+}
+
+@keyframes pixel-hop {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-pixel-hop {
+  animation: pixel-hop 0.56s steps(2, end) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

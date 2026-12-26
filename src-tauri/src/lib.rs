@@ -19,10 +19,10 @@ fn position_overlay_bottom_right(app: &tauri::AppHandle) {
             let scale = monitor.scale_factor();
             let win_w = (364.0 * scale).round() as i32;
             let win_h = (430.0 * scale).round() as i32;
-            let margin_x = (24.0 * scale).round() as i32;
-            let margin_y = (64.0 * scale).round() as i32;
-            let x = (screen.width as i32 - win_w - margin_x).max(16);
-            let y = (screen.height as i32 - win_h - margin_y).max(16);
+            let margin_x = (16.0 * scale).round() as i32;
+            let margin_y = (48.0 * scale).round() as i32;
+            let x = (screen.width as i32 - win_w - margin_x).max(8);
+            let y = (screen.height as i32 - win_h - margin_y).max(8);
             let _ = overlay.set_position(PhysicalPosition::new(x, y));
         }
     }
@@ -46,6 +46,9 @@ fn focus_main_dashboard(app: tauri::AppHandle) -> Result<(), String> {
         main_win
             .set_focus()
             .map_err(|e| format!("Gagal memfokuskan dashboard: {e}"))?;
+    }
+    if let Some(overlay) = app.get_webview_window("overlay") {
+        let _ = overlay.show();
     }
     Ok(())
 }
@@ -109,6 +112,9 @@ pub fn run() {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
+                    if let Some(overlay) = window.app_handle().get_webview_window("overlay") {
+                        let _ = overlay.hide();
+                    }
                 }
             }
         })

@@ -60,7 +60,7 @@ export function Overlay() {
   return (
     <main
       aria-label="Asisten Layar Mengambang"
-      className={`min-h-screen w-full flex flex-col items-end justify-end p-2.5 select-none ${
+      className={`min-h-screen w-full flex flex-col items-end justify-end p-1.5 select-none ${
         isInteractive ? "pointer-events-auto" : "pointer-events-none"
       }`}
     >

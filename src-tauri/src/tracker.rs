@@ -116,8 +116,173 @@ fn is_protected_process(process_id: u64, app_name: &str) -> bool {
     PROTECTED.iter().any(|p| lower == *p || lower.contains("lensa fokus"))
 }
 
+fn is_browser_app(app_name: &str) -> bool {
+    let lower = app_name.trim().to_lowercase();
+    const BROWSERS: &[&str] = &[
+        "chrome",
+        "google chrome",
+        "chromium",
+        "msedge",
+        "microsoft edge",
+        "edge",
+        "brave",
+        "firefox",
+        "mozilla firefox",
+        "opera",
+        "vivaldi",
+        "arc",
+        "zen",
+    ];
+    BROWSERS.iter().any(|b| lower == *b || lower.contains(b))
+}
+
+#[cfg(target_os = "windows")]
+fn close_browser_tab_or_window_windows(
+    process_id: u64,
+    app_name: &str,
+    window_title: &str,
+    close_mode: &str,
+) -> Result<String, String> {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let ps_script = r#"
+$ErrorActionPreference = 'Stop'
+$targetPid = [uint32]$env:LF_PID
+$targetTitle = $env:LF_TITLE
+$mode = $env:LF_MODE
+
+Add-Type @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+
+public static class LfWin {
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextLength(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+    public const uint WM_CLOSE = 0x0010;
+    public const int SW_RESTORE = 9;
+    public const byte VK_CONTROL = 0x11;
+    public const byte VK_W = 0x57;
+    public const uint KEYEVENTF_KEYUP = 0x0002;
+
+    public static string ReadTitle(IntPtr hWnd) {
+        int len = GetWindowTextLength(hWnd);
+        if (len <= 0) return "";
+        var sb = new StringBuilder(len + 1);
+        GetWindowText(hWnd, sb, sb.Capacity);
+        return sb.ToString();
+    }
+
+    public static IntPtr FindMatch(uint pid, string expected) {
+        IntPtr exact = IntPtr.Zero;
+        IntPtr partial = IntPtr.Zero;
+        string expLower = (expected ?? "").Trim().ToLowerInvariant();
+        EnumWindows((hWnd, lParam) => {
+            if (!IsWindowVisible(hWnd)) return true;
+            uint winPid = 0;
+            GetWindowThreadProcessId(hWnd, out winPid);
+            if (winPid != pid) return true;
+            string t = ReadTitle(hWnd).Trim();
+            if (string.IsNullOrEmpty(t)) return true;
+            string tl = t.ToLowerInvariant();
+            if (!string.IsNullOrEmpty(expLower)) {
+                if (tl == expLower) { exact = hWnd; return false; }
+                if (partial == IntPtr.Zero && (tl.Contains(expLower) || expLower.Contains(tl))) {
+                    partial = hWnd;
+                }
+            }
+            return true;
+        }, IntPtr.Zero);
+        return exact != IntPtr.Zero ? exact : partial;
+    }
+}
+"@
+
+$hwnd = [LfWin]::FindMatch($targetPid, $targetTitle)
+if ($hwnd -eq [IntPtr]::Zero) {
+    Write-Output "NOT_FOUND"
+    exit 0
+}
+
+if ($mode -eq "window") {
+    [void][LfWin]::PostMessage($hwnd, [LfWin]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
+    Write-Output "CLOSED_WINDOW"
+    exit 0
+}
+
+if ([LfWin]::IsIconic($hwnd)) {
+    [void][LfWin]::ShowWindow($hwnd, [LfWin]::SW_RESTORE)
+}
+[void][LfWin]::SetForegroundWindow($hwnd)
+Start-Sleep -Milliseconds 120
+
+$currentTitle = [LfWin]::ReadTitle($hwnd).Trim()
+$expLower = if ($null -eq $targetTitle) { "" } else { $targetTitle.Trim().ToLowerInvariant() }
+$curLower = $currentTitle.ToLowerInvariant()
+if ($expLower -ne "" -and $curLower -ne $expLower -and -not ($curLower.Contains($expLower) -or $expLower.Contains($curLower))) {
+    Write-Output "TITLE_CHANGED"
+    exit 0
+}
+
+[LfWin]::keybd_event([LfWin]::VK_CONTROL, 0, 0, [UIntPtr]::Zero)
+[LfWin]::keybd_event([LfWin]::VK_W, 0, 0, [UIntPtr]::Zero)
+Start-Sleep -Milliseconds 30
+[LfWin]::keybd_event([LfWin]::VK_W, 0, [LfWin]::KEYEVENTF_KEYUP, [UIntPtr]::Zero)
+[LfWin]::keybd_event([LfWin]::VK_CONTROL, 0, [LfWin]::KEYEVENTF_KEYUP, [UIntPtr]::Zero)
+Write-Output "CLOSED_TAB"
+"#;
+
+    let output = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_script])
+        .env("LF_PID", process_id.to_string())
+        .env("LF_TITLE", window_title)
+        .env("LF_MODE", close_mode)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Gagal menjalankan kontrol tab browser: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            format!("Gagal menutup tab/jendela {app_name}.")
+        } else {
+            stderr
+        });
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    match stdout.as_str() {
+        "CLOSED_TAB" => Ok(format!(
+            "Tab distraksi di {app_name} ditutup (tab & jendela lain tetap aman)."
+        )),
+        "CLOSED_WINDOW" => Ok(format!(
+            "Jendela distraksi di {app_name} ditutup (jendela lain tetap aman)."
+        )),
+        "TITLE_CHANGED" => Err(format!(
+            "Tab aktif di {app_name} sudah berubah, penutupan dibatalkan agar tidak salah tutup."
+        )),
+        _ => Err(format!(
+            "Tab/jendela \"{window_title}\" di {app_name} tidak ditemukan (mungkin sudah ditutup)."
+        )),
+    }
+}
+
 #[tauri::command]
-pub fn close_distracting_app(process_id: u64, app_name: String) -> Result<String, String> {
+pub fn close_distracting_app(
+    process_id: u64,
+    app_name: String,
+    window_title: Option<String>,
+    close_mode: Option<String>,
+) -> Result<String, String> {
     if is_protected_process(process_id, &app_name) {
         return Err(format!(
             "Proses sistem/dilindungi ({app_name}) tidak dapat ditutup otomatis."
@@ -126,6 +291,17 @@ pub fn close_distracting_app(process_id: u64, app_name: String) -> Result<String
 
     #[cfg(target_os = "windows")]
     {
+        if is_browser_app(&app_name) {
+            let title = window_title.unwrap_or_default();
+            if !title.trim().is_empty() {
+                let mode = match close_mode.as_deref() {
+                    Some("window") => "window",
+                    _ => "tab",
+                };
+                return close_browser_tab_or_window_windows(process_id, &app_name, &title, mode);
+            }
+        }
+
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let output = Command::new("taskkill")
             .args(["/PID", &process_id.to_string(), "/T", "/F"])
@@ -146,6 +322,7 @@ pub fn close_distracting_app(process_id: u64, app_name: String) -> Result<String
 
     #[cfg(not(target_os = "windows"))]
     {
+        let _ = (window_title, close_mode);
         let output = Command::new("kill")
             .args(["-TERM", &process_id.to_string()])
             .output()

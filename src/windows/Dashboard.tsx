@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo } from "react";
-import { BookmarkCheck, Menu } from "lucide-react";
+import { Menu } from "lucide-react";
 import type { SettingsSubTab, TabId } from "../types/lensa";
 import { computeDailySummary } from "../engine/funnel";
 import { getActiveWorkSession } from "../engine/sessions";
-import { DEFAULT_TARGET } from "../data/seed";
 import {
   getDerivedEscalation,
   getPhaseDurationSec,
@@ -19,6 +18,7 @@ import { RulesPrivacyView } from "../components/RulesPrivacyView";
 import { DailySummaryView } from "../components/DailySummaryView";
 import { SettingsView } from "../components/SettingsView";
 import { FloatingOverlay } from "../components/FloatingOverlay";
+import { MascotAvatar } from "../components/MascotAvatar";
 
 const TAB_TITLES: Record<TabId, string> = {
   home: "Home",
@@ -104,7 +104,7 @@ export function Dashboard() {
     [workSessions, activeSessionId]
   );
 
-  const target = activeSession?.title ?? DEFAULT_TARGET;
+  const target = activeSession?.title ?? "";
   const sessionDescription = activeSession?.description ?? "";
   const tasks = activeSession?.tasks ?? [];
   const completedTasksCount = tasks.filter((t) => t.completed).length;
@@ -193,39 +193,41 @@ export function Dashboard() {
 
       {/* Main Content Shell */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Airy Top Header harmonized with slim icon rail */}
-        <header className="sticky top-0 z-20 px-4 sm:px-6 lg:px-8 bg-[var(--bg-canvas)]/95 backdrop-blur-xs">
-          <div className="max-w-[1200px] mx-auto py-4 border-b border-[var(--border-hairline)] flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                aria-label="Buka menu navigasi"
-                className="lg:hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
-              >
-                <Menu className="h-5 w-5" />
-              </button>
+        {/* Top Header */}
+        <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 relative flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Buka menu navigasi"
+              className="lg:hidden absolute left-4 sm:left-6 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-pixel-sm text-[var(--text-primary)] hover:border-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
 
-              <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight leading-tight text-[var(--text-primary)] truncate">
-                  {activeTab === "settings"
-                    ? SETTINGS_SUB_TITLES[settingsSubTab]
-                    : TAB_TITLES[activeTab]}
-                </h1>
-              </div>
+            <div className="min-w-0 flex items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className="hidden sm:inline-block h-2 w-2 bg-[var(--accent-focus)] shrink-0"
+              />
+              <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight leading-tight text-[var(--text-primary)] truncate">
+                {activeTab === "settings"
+                  ? SETTINGS_SUB_TITLES[settingsSubTab]
+                  : TAB_TITLES[activeTab]}
+              </h1>
             </div>
 
             <button
               type="button"
-              onClick={saveCurrentSessionToHistory}
-              aria-label="Simpan sesi aktif ke riwayat"
-              title="Simpan Sesi"
-              className="inline-flex h-10 items-center gap-1.5 px-3 rounded-lg bg-[var(--accent-focus-solid)] hover:bg-[var(--accent-focus-hover)] text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
+              onClick={() => setActiveTab("home")}
+              aria-label="Lensa Fokus: Kembali ke Home"
+              title="Lensa Fokus"
+              className="pixel-btn absolute right-4 sm:right-6 lg:right-8 inline-flex h-10 w-10 items-center justify-center rounded-[4px] bg-[var(--bg-surface)] overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
             >
-              <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Simpan</span>
+              <MascotAvatar mood="sigma" className="h-9 w-9" />
             </button>
           </div>
+          <div aria-hidden="true" className="pixel-dither-edge" />
         </header>
 
         {/* Active View Viewport */}
@@ -266,6 +268,7 @@ export function Dashboard() {
               onOpenFocusDesk={() => setActiveTab("focus-desk")}
               onOpenWorkSessions={() => setActiveTab("sessions")}
               onEnterFullscreen={handleEnterFullscreen}
+              onUpdateSettings={updateSettings}
             />
           )}
 

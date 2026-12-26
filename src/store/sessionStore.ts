@@ -17,15 +17,7 @@ import type {
   WindowSample,
   WorkSession,
 } from "../types/lensa";
-import {
-  DEFAULT_RULES,
-  DEFAULT_SETTINGS,
-  DEFAULT_TARGET,
-  INITIAL_AGGREGATED_LOGS,
-  INITIAL_SAVED_SESSIONS,
-  INITIAL_WORK_SESSIONS,
-  SIMULATOR_WINDOWS,
-} from "../data/seed";
+import { DEFAULT_SETTINGS, SIMULATOR_WINDOWS } from "../data/seed";
 import {
   buildWindowKey,
   computeEscalationState,
@@ -198,7 +190,7 @@ export interface SessionStoreState {
 
   ingestWindowSample: (
     sample: WindowSample,
-    opts?: { isWindowSwitch?: boolean }
+    opts?: { isWindowSwitch?: boolean; forceEvaluate?: boolean }
   ) => Promise<void>;
   simulateEscalation: (stage: EscalationStage | null) => void;
   returnToWork: () => void;
@@ -226,7 +218,27 @@ export function getDerivedActiveTarget(
   workSessions: WorkSession[],
   activeSessionId: string
 ): string {
-  return getActiveWorkSession(workSessions, activeSessionId)?.title ?? DEFAULT_TARGET;
+  return getActiveWorkSession(workSessions, activeSessionId)?.title ?? "";
+}
+
+export function getDerivedTaskContext(
+  workSessions: WorkSession[],
+  activeSessionId: string
+): {
+  target: string;
+  sessionDescription: string;
+  currentTask: string;
+  pendingTasks: string[];
+} {
+  const active = getActiveWorkSession(workSessions, activeSessionId);
+  const target = active?.title ?? "";
+  const sessionDescription = active?.description ?? "";
+  const tasks = active?.tasks ?? [];
+  const incomplete = tasks.filter((t) => !t.completed);
+  const currentTask =
+    incomplete.find((t) => t.isCurrent)?.title ?? incomplete[0]?.title ?? "";
+  const pendingTasks = incomplete.map((t) => t.title).slice(0, 6);
+  return { target, sessionDescription, currentTask, pendingTasks };
 }
 
 export function getDerivedEscalation(state: {
@@ -248,20 +260,31 @@ export function getDerivedEscalation(state: {
   });
 }
 
-export const useSessionStore = create<SessionStoreState>((set, get) => {
-  const initialTauri = isTauriRuntime();
-  const initialDecision = evaluateWindowContext({
-    target: INITIAL_WORK_SESSIONS[0].title,
-    windowSample: SIMULATOR_WINDOWS[0],
-    rules: DEFAULT_RULES,
-    cache: funnelCacheMap,
-    tempAllows: [],
-    recentHistoryTitles: INITIAL_AGGREGATED_LOGS.slice(0, 4).map((l) => l.windowTitle),
-    settings: DEFAULT_SETTINGS,
-    pomodoroPhase: "focus",
-    seenVisualHashes: seenVisualHashesSet,
-  });
+const IDLE_WINDOW: WindowSample = {
+  id: "idle",
+  label: "Siap",
+  appName: "Menunggu sesi",
+  processName: "-",
+  windowTitle: "Tekan Mulai untuk deteksi aktivitas",
+  processId: 0,
+  categoryHint: "work",
+};
 
+const IDLE_DECISION: FunnelDecision = {
+  classification: "focus",
+  layer: "BREAK_PAUSED",
+  layerBadge: "Jeda",
+  layerLabel: "Siap · Belum dimulai",
+  reason: "Sesi fokus belum dimulai. Deteksi aktivitas tidak aktif.",
+  reminderMessage: "",
+  latencyMs: 0,
+  usedAI: false,
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheHit: false,
+};
+
+export const useSessionStore = create<SessionStoreState>((set, get) => {
   const broadcastOverlaySnapshot = async () => {
     const s = get();
     const target = getDerivedActiveTarget(s.workSessions, s.activeSessionId);
@@ -284,17 +307,18 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
 
   const reevaluateCurrentWindow = () => {
     const s = get();
+    if (!s.pomodoroRunning) return;
     void s.ingestWindowSample(s.activeWindow, { isWindowSwitch: false });
   };
 
   return {
     isHydrated: false,
     theme: "light",
-    rules: DEFAULT_RULES,
+    rules: [],
     settings: DEFAULT_SETTINGS,
-    sessions: initialTauri ? [] : INITIAL_SAVED_SESSIONS,
-    workSessions: INITIAL_WORK_SESSIONS,
-    activeSessionId: INITIAL_WORK_SESSIONS[0].id,
+    sessions: [],
+    workSessions: [],
+    activeSessionId: "",
 
     activeTab: "home",
     settingsSubTab: "ai",
@@ -304,26 +328,24 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     lastActionNotice: null,
 
     pomodoroPhase: "focus",
-    pomodoroRunning: true,
+    pomodoroRunning: false,
     pomodoroRemainingSec: DEFAULT_SETTINGS.pomodoroFocusMin * 60,
-    completedCycles: initialTauri ? 0 : 1,
+    completedCycles: 0,
     sessionStartClock: getNowHHMM(),
 
-    focusSec: initialTauri ? 0 : 1870,
-    distractedSec: initialTauri ? 0 : 185,
-    privacySec: initialTauri ? 0 : 95,
+    focusSec: 0,
+    distractedSec: 0,
+    privacySec: 0,
     distractedStreakSec: 0,
 
-    activeWindow: SIMULATOR_WINDOWS[0],
-    decision: initialDecision,
-    logs: initialTauri ? [] : INITIAL_AGGREGATED_LOGS,
+    activeWindow: IDLE_WINDOW,
+    decision: IDLE_DECISION,
+    logs: [],
     tempAllows: [],
     stageOverride: null,
     syncedEscalation: null,
     isEvaluatingAi: false,
-    tokenUsage: initialTauri
-      ? { inputTokens: 0, outputTokens: 0, totalTokens: 0, aiCalls: 0 }
-      : { inputTokens: 336, outputTokens: 84, totalTokens: 420, aiCalls: 2 },
+    tokenUsage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, aiCalls: 0 },
 
     hydrate: async (role) => {
       const cleanups: Array<() => void> = [];
@@ -359,18 +381,6 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         applyThemeToDom(theme);
 
         const activeWs = getActiveWorkSession(workSessions, activeSessionId);
-        const target = activeWs?.title ?? DEFAULT_TARGET;
-        const initialEval = evaluateWindowContext({
-          target,
-          windowSample: SIMULATOR_WINDOWS[0],
-          rules,
-          cache: funnelCacheMap,
-          tempAllows: [],
-          recentHistoryTitles: logs.slice(0, 4).map((l) => l.windowTitle),
-          settings,
-          pomodoroPhase: "focus",
-          seenVisualHashes: seenVisualHashesSet,
-        });
 
         set({
           isHydrated: true,
@@ -378,12 +388,14 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
           settings,
           rules,
           workSessions,
-          activeSessionId: activeWs?.id ?? activeSessionId,
+          activeSessionId: activeWs?.id ?? "",
           sessions: savedSessions,
           logs,
           tokenUsage,
+          pomodoroRunning: false,
           pomodoroRemainingSec: getPhaseDurationSec("focus", settings),
-          decision: initialEval,
+          activeWindow: IDLE_WINDOW,
+          decision: IDLE_DECISION,
         });
 
         if (role === "overlay") {
@@ -460,17 +472,12 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
             const unlistenWin = await listen<ActiveWindowSample>(
               "active-window-changed",
               (ev) => {
+                if (!get().pomodoroRunning) return;
                 const sample = mapOsWindowToSample(ev.payload);
                 void get().ingestWindowSample(sample, { isWindowSwitch: true });
               }
             );
             cleanups.push(unlistenWin);
-
-            const initialOsWin = await getActiveWindowFromOs();
-            if (initialOsWin) {
-              const sample = mapOsWindowToSample(initialOsWin);
-              void get().ingestWindowSample(sample, { isWindowSwitch: true });
-            }
           }
 
           const timerId = window.setInterval(() => {
@@ -596,14 +603,22 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     addTaskToWorkSession: (sessionId, title) => {
       const taskId = `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const nextList = addTaskToSession(get().workSessions, sessionId, taskId, title);
+      funnelCacheMap.clear();
       set({ workSessions: nextList });
       void saveWorkSessions(nextList);
+      if (sessionId === get().activeSessionId) {
+        reevaluateCurrentWindow();
+      }
     },
 
     toggleTaskInWorkSession: (sessionId, taskId) => {
       const nextList = toggleTaskInSession(get().workSessions, sessionId, taskId);
+      funnelCacheMap.clear();
       set({ workSessions: nextList });
       void saveWorkSessions(nextList);
+      if (sessionId === get().activeSessionId) {
+        reevaluateCurrentWindow();
+      }
     },
 
     setCurrentTaskInWorkSession: (sessionId, taskId) => {
@@ -612,8 +627,12 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         sessionId,
         taskId
       );
+      funnelCacheMap.clear();
       set({ workSessions: nextList });
       void saveWorkSessions(nextList);
+      if (sessionId === get().activeSessionId) {
+        reevaluateCurrentWindow();
+      }
     },
 
     deleteTaskInWorkSession: (sessionId, taskId) => {
@@ -622,12 +641,32 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         sessionId,
         taskId
       );
+      funnelCacheMap.clear();
       set({ workSessions: nextList });
       void saveWorkSessions(nextList);
+      if (sessionId === get().activeSessionId) {
+        reevaluateCurrentWindow();
+      }
     },
 
     togglePomodoro: () => {
-      set((s) => ({ pomodoroRunning: !s.pomodoroRunning }));
+      const nextRunning = !get().pomodoroRunning;
+      set({
+        pomodoroRunning: nextRunning,
+        ...(nextRunning ? { sessionStartClock: getNowHHMM() } : {}),
+      });
+      if (nextRunning && isTauriRuntime()) {
+        void (async () => {
+          const osWin = await getActiveWindowFromOs();
+          if (osWin && get().pomodoroRunning) {
+            const sample = mapOsWindowToSample(osWin);
+            await get().ingestWindowSample(sample, {
+              isWindowSwitch: true,
+              forceEvaluate: true,
+            });
+          }
+        })();
+      }
       void broadcastOverlaySnapshot();
     },
 
@@ -683,6 +722,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     ingestWindowSample: async (nextSample, opts) => {
       const isSwitch = Boolean(opts?.isWindowSwitch);
       const s = get();
+      if (!s.pomodoroRunning && !opts?.forceEvaluate) return;
 
       if (isSwitch) {
         const sameAsCurrent =
@@ -694,14 +734,11 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       }
 
       const seq = ++evaluationSeq;
-      const target = getDerivedActiveTarget(s.workSessions, s.activeSessionId);
+      const ctx = getDerivedTaskContext(s.workSessions, s.activeSessionId);
 
       if (isSwitch) {
-        autoCloseAttemptKey = null;
         set({
           activeWindow: nextSample,
-          distractedStreakSec: 0,
-          stageOverride: null,
           lastActionNotice: null,
         });
       } else {
@@ -717,7 +754,10 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       }
 
       const result = await evaluateWindowWithBackendFunnel({
-        target,
+        target: ctx.target,
+        sessionDescription: ctx.sessionDescription,
+        currentTask: ctx.currentTask,
+        pendingTasks: ctx.pendingTasks,
         windowSample: nextSample,
         rules: get().rules,
         cache: funnelCacheMap,
@@ -760,15 +800,18 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
           void saveAggregatedLogs(nextLogs);
         }
 
+        const stillDistracted = result.classification === "distraction";
+        if (!stillDistracted) {
+          autoCloseAttemptKey = null;
+        }
+
         return {
           isEvaluatingAi: false,
           decision: result,
           tokenUsage: nextTokenUsage,
           logs: nextLogs,
-          distractedStreakSec:
-            result.classification === "distraction"
-              ? prev.distractedStreakSec
-              : 0,
+          distractedStreakSec: stillDistracted ? prev.distractedStreakSec : 0,
+          stageOverride: stillDistracted ? prev.stageOverride : null,
         };
       });
 
@@ -902,7 +945,9 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         try {
           const msg = await closeDistractingAppOnOs(
             s.activeWindow.processId,
-            s.activeWindow.appName
+            s.activeWindow.appName,
+            s.activeWindow.windowTitle,
+            s.settings.browserCloseMode ?? "tab"
           );
           set({
             stageOverride: null,
@@ -978,7 +1023,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     saveCurrentSessionToHistory: () => {
       const s = get();
       const activeWs = getActiveWorkSession(s.workSessions, s.activeSessionId);
-      const target = activeWs?.title ?? DEFAULT_TARGET;
+      const target = activeWs?.title ?? "Sesi Fokus";
       const tasks = activeWs?.tasks ?? [];
       const completedTasksCount = tasks.filter((t) => t.completed).length;
 

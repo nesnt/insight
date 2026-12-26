@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   Check,
   Coffee,
-  Eye,
   Minimize2,
   Moon,
   Pause,
@@ -13,6 +12,8 @@ import {
   Sun,
   Trash2,
 } from 'lucide-react';
+import { MascotAvatar } from './MascotAvatar';
+import { PixelProgressRing } from './PixelProgressRing';
 import {
   ActivityClassification,
   AggregatedLogEntry,
@@ -124,9 +125,6 @@ export const HomeFullscreenMode: React.FC<HomeFullscreenModeProps> = ({
 
   const safeTotal = Math.max(1, pomodoroTotalSec);
   const elapsedRatio = Math.min(1, Math.max(0, 1 - pomodoroRemainingSec / safeTotal));
-  const ringRadius = 114;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringDashOffset = ringCircumference * (1 - elapsedRatio);
 
   const completedCount = tasks.filter((t) => t.completed).length;
   const activeTaskCount = tasks.length - completedCount;
@@ -157,10 +155,11 @@ export const HomeFullscreenMode: React.FC<HomeFullscreenModeProps> = ({
       className="fixed inset-0 z-50 bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col overflow-hidden"
     >
       {/* Minimal Top Bar */}
-      <header className="h-14 shrink-0 px-4 sm:px-8 border-b border-[var(--border-hairline)] flex items-center justify-between gap-4">
+      <header className="shrink-0 bg-[var(--bg-canvas)]">
+        <div className="h-14 px-4 sm:px-8 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-focus-solid)] text-white">
-            <Eye className="h-4 w-4" />
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-pixel-sm">
+            <MascotAvatar mood="sigma" className="h-7 w-7" />
           </span>
           <div className="min-w-0">
             <p className="text-sm font-semibold text-[var(--text-primary)] truncate leading-tight">
@@ -200,6 +199,8 @@ export const HomeFullscreenMode: React.FC<HomeFullscreenModeProps> = ({
             <Minimize2 className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
+        </div>
+        <div aria-hidden="true" className="pixel-dither-edge" />
       </header>
 
       {/* Main Split Workspace */}
@@ -273,44 +274,26 @@ export const HomeFullscreenMode: React.FC<HomeFullscreenModeProps> = ({
 
           <div className="my-8 flex flex-col items-center justify-center">
             <div className="relative flex items-center justify-center">
-              <svg
-                className="h-60 w-60 sm:h-72 sm:w-72 -rotate-90"
-                viewBox="0 0 260 260"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="130"
-                  cy="130"
-                  r={ringRadius}
-                  fill="none"
-                  stroke="var(--border-hairline)"
-                  strokeWidth="6"
-                />
-                <circle
-                  cx="130"
-                  cy="130"
-                  r={ringRadius}
-                  fill="none"
-                  stroke={
-                    pomodoroPhase === 'focus'
-                      ? 'var(--accent-focus)'
-                      : 'var(--accent-amber)'
-                  }
-                  strokeWidth="6"
-                  strokeLinecap="round"
-                  strokeDasharray={ringCircumference}
-                  strokeDashoffset={ringDashOffset}
-                  className="transition-all duration-300"
-                />
-              </svg>
+              <PixelProgressRing
+                elapsedRatio={elapsedRatio}
+                activeColor={
+                  pomodoroPhase === 'focus'
+                    ? 'var(--accent-focus)'
+                    : 'var(--accent-amber)'
+                }
+                sizeClass="h-60 w-60 sm:h-72 sm:w-72"
+                segments={36}
+                radius={96}
+                blockSize={9}
+              />
 
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
-                <span className="text-xs font-medium text-[var(--text-muted)]">
+                <span className="font-pixel text-[10px] text-[var(--text-muted)]">
                   {PHASE_LABELS[pomodoroPhase]}
                 </span>
                 <span
                   data-testid="fs-pomodoro-clock"
-                  className="mt-1.5 font-mono text-5xl sm:text-6xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]"
+                  className="mt-2 font-display text-5xl sm:text-6xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] leading-none"
                 >
                   {formatClockTimer(pomodoroRemainingSec)}
                 </span>
@@ -335,7 +318,7 @@ export const HomeFullscreenMode: React.FC<HomeFullscreenModeProps> = ({
                 onClick={onResetPhase}
                 aria-label="Atur ulang timer"
                 title="Reset"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
+                className="pixel-btn inline-flex h-11 w-11 items-center justify-center rounded-[4px] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -345,7 +328,7 @@ export const HomeFullscreenMode: React.FC<HomeFullscreenModeProps> = ({
                 onClick={onTogglePomodoro}
                 aria-label={pomodoroRunning ? 'Jeda timer' : 'Lanjutkan timer'}
                 title={pomodoroRunning ? 'Jeda' : 'Mulai'}
-                className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-focus-solid)] hover:bg-[var(--accent-focus-hover)] text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
+                className="pixel-btn inline-flex h-12 w-12 items-center justify-center rounded-[4px] bg-[var(--accent-focus-solid)] hover:bg-[var(--accent-focus-hover)] border-[var(--accent-focus-hover)] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
               >
                 {pomodoroRunning ? (
                   <Pause className="h-5 w-5" aria-hidden="true" />
@@ -359,7 +342,7 @@ export const HomeFullscreenMode: React.FC<HomeFullscreenModeProps> = ({
                 onClick={onSkipPhase}
                 aria-label="Lewati ke fase berikutnya"
                 title="Lewati"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
+                className="pixel-btn inline-flex h-11 w-11 items-center justify-center rounded-[4px] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
               >
                 <SkipForward className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -482,7 +465,7 @@ export const HomeFullscreenMode: React.FC<HomeFullscreenModeProps> = ({
                             <span
                               aria-label="Tugas aktif"
                               title="Aktif"
-                              className="h-2 w-2 rounded-full bg-[var(--accent-focus)] shrink-0"
+                              className="h-2 w-2 bg-[var(--accent-focus)] shrink-0"
                             />
                           )}
                           <p

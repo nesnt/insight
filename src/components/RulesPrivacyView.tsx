@@ -177,10 +177,10 @@ export const RulesPrivacyView: React.FC<RulesPrivacyViewProps> = ({
                 if (dragOverCol === col.id) setDragOverCol(null);
               }}
               onDrop={(e) => handleDropOnColumn(e, col.id)}
-              className={`rounded-xl border transition-colors p-4 flex flex-col gap-3.5 ${
+              className={`rounded-[6px] border transition-colors p-4 flex flex-col gap-3.5 ${
                 isDropActive
                   ? 'border-[var(--accent-focus)] bg-[var(--bg-subtle)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55'
               }`}
             >
               <div className="pb-3 border-b border-[var(--border-hairline)] space-y-1.5">
@@ -231,8 +231,8 @@ export const RulesPrivacyView: React.FC<RulesPrivacyViewProps> = ({
                           setDraggedRuleId(null);
                           setDragOverCol(null);
                         }}
-                        className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 transition-all cursor-grab active:cursor-grabbing ${
-                          isDragging ? 'opacity-50' : 'hover:border-[var(--text-muted)]/50'
+                        className={`rounded-[4px] pixel-card bg-[var(--bg-surface)] p-3.5 transition-all cursor-grab active:cursor-grabbing ${
+                          isDragging ? 'opacity-50' : 'hover:border-[var(--text-muted)]/60'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">

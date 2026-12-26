@@ -27,6 +27,9 @@ let lastRamVisualDecision: FunnelDecision | null = null;
  */
 export async function evaluateWindowWithBackendFunnel(params: {
   target: string;
+  sessionDescription?: string;
+  currentTask?: string;
+  pendingTasks?: string[];
   windowSample: WindowSample;
   rules: RuleItem[];
   cache: Map<string, FunnelCacheEntry>;
@@ -38,6 +41,9 @@ export async function evaluateWindowWithBackendFunnel(params: {
 }): Promise<FunnelDecision> {
   const {
     target,
+    sessionDescription,
+    currentTask,
+    pendingTasks,
     windowSample,
     cache,
     recentHistoryTitles,
@@ -57,7 +63,12 @@ export async function evaluateWindowWithBackendFunnel(params: {
 
   if (!canCallLiveAi) {
     const localDecision = evaluateWindowContext(params);
-    const cacheKey = buildCacheKey(target, windowSample.appName, windowSample.windowTitle);
+    const cacheKey = buildCacheKey(
+      target,
+      windowSample.appName,
+      windowSample.windowTitle,
+      currentTask
+    );
     const entry = cache.get(cacheKey);
     if (entry) {
       void persistFunnelCacheEntry(entry);
@@ -66,12 +77,20 @@ export async function evaluateWindowWithBackendFunnel(params: {
   }
 
   const startedAt = performance.now();
-  const cacheKey = buildCacheKey(target, windowSample.appName, windowSample.windowTitle);
+  const cacheKey = buildCacheKey(
+    target,
+    windowSample.appName,
+    windowSample.windowTitle,
+    currentTask
+  );
 
   try {
     const layer2 = await evaluateWithAi(
       {
         sessionGoal: target,
+        sessionDescription,
+        currentTask,
+        pendingTasks,
         appName: windowSample.appName,
         windowTitle: windowSample.windowTitle,
         recentHistory: recentHistoryTitles,
@@ -109,6 +128,9 @@ export async function evaluateWindowWithBackendFunnel(params: {
       const layer3 = await evaluateWithAi(
         {
           sessionGoal: target,
+          sessionDescription,
+          currentTask,
+          pendingTasks,
           appName: windowSample.appName,
           windowTitle: windowSample.windowTitle,
           recentHistory: recentHistoryTitles,

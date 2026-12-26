@@ -97,9 +97,9 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({
                     {formatDurationCompact(item.durationSec)} · {item.sharePercent}%
                   </span>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                <div className="h-2.5 w-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] overflow-hidden p-[1px]">
                   <div
-                    className="h-full rounded-full bg-[var(--accent-terracotta)]/80"
+                    className="h-full pixel-bar-fill text-[var(--accent-terracotta)]"
                     style={{ width: `${Math.max(6, item.sharePercent)}%` }}
                   />
                 </div>

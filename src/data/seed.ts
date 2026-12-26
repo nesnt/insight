@@ -140,6 +140,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   enableLayer3Visual: true,
   enableStage3Border: true,
   enableStage3AutoClose: true,
+  browserCloseMode: 'tab',
   aiProvider: 'gemini',
   aiModel: 'gemini-2.5-flash',
   apiKey: '',

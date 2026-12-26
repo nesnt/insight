@@ -1,23 +1,33 @@
 import React, { useEffect } from 'react';
 import {
-  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
-  Clock,
-  Coffee,
-  Eye,
-  Lock,
-  ShieldAlert,
   X,
   XCircle,
 } from 'lucide-react';
 import {
+  ActivityClassification,
   EscalationStage,
   FunnelDecision,
   PomodoroPhase,
   WindowSample,
 } from '../types/lensa';
 import { EscalationComputation, formatClockTimer } from '../engine/funnel';
+import { MascotAvatar, MascotMood } from './MascotAvatar';
+
+function resolveMascotMood(
+  stage: EscalationStage,
+  classification: ActivityClassification,
+  pomodoroPhase: PomodoroPhase
+): MascotMood {
+  if (stage === 'stage3') return 'angry';
+  if (stage === 'stage2') return 'sad';
+  if (stage === 'stage1') return 'speak';
+  if (stage === 'grace') return 'shocked';
+  if (pomodoroPhase !== 'focus' || classification === 'privacy') return 'speak';
+  if (classification === 'distraction') return 'shocked';
+  return 'sigma';
+}
 
 interface FloatingOverlayProps {
   visible: boolean;
@@ -59,6 +69,11 @@ export const FloatingOverlay: React.FC<FloatingOverlayProps> = ({
   const effectiveStage: EscalationStage = stageOverride ?? escalation.stage;
   const isInteractiveCard = effectiveStage === 'stage2' || effectiveStage === 'stage3';
   const showTerracottaFrame = effectiveStage === 'stage3' && enableStage3Border;
+  const mascotMood = resolveMascotMood(
+    effectiveStage,
+    decision.classification,
+    pomodoroPhase
+  );
 
   useEffect(() => {
     if (!isInteractiveCard) return;
@@ -80,7 +95,7 @@ export const FloatingOverlay: React.FC<FloatingOverlayProps> = ({
           aria-label="Tampilkan pratinjau Floating Overlay"
           className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-primary)] shadow-md hover:bg-[var(--bg-subtle)] transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)]"
         >
-          <Eye className="h-3.5 w-3.5 text-[var(--accent-focus)]" />
+          <MascotAvatar mood={mascotMood} className="h-5 w-5" />
           <span>Overlay</span>
           <span className="font-mono tabular-nums text-[var(--text-muted)]">
             {formatClockTimer(pomodoroRemainingSec)}
@@ -91,8 +106,8 @@ export const FloatingOverlay: React.FC<FloatingOverlayProps> = ({
   }
 
   const wrapperClass = standaloneWindow
-    ? 'w-[340px] max-w-[calc(100vw-1rem)]'
-    : 'fixed bottom-4 right-4 z-40 w-[340px] max-w-[calc(100vw-2rem)]';
+    ? 'w-[340px] max-w-[calc(100vw-0.5rem)] flex flex-col items-end'
+    : 'fixed bottom-2 right-2 z-40 w-[340px] max-w-[calc(100vw-1rem)] flex flex-col items-end';
 
   return (
     <>
@@ -130,11 +145,7 @@ export const FloatingOverlay: React.FC<FloatingOverlayProps> = ({
                       : 'text-[var(--accent-amber)]'
                   }`}
                 >
-                  {effectiveStage === 'stage3' ? (
-                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                  )}
+                  <MascotAvatar mood={mascotMood} className="h-5 w-5" decorative={false} />
                   <span>
                     {effectiveStage === 'stage3'
                       ? 'Tahap 3 · 5m+'
@@ -168,7 +179,7 @@ export const FloatingOverlay: React.FC<FloatingOverlayProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[var(--text-muted)]">Target aktif</span>
                   <span className="font-medium text-[var(--text-primary)] truncate max-w-[200px]">
-                    {target}
+                    {target || 'Belum ada target'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
@@ -242,80 +253,51 @@ export const FloatingOverlay: React.FC<FloatingOverlayProps> = ({
             </div>
           </div>
         ) : (
-          <div className="space-y-2">
-            {effectiveStage === 'stage1' && (
+          <div className="flex flex-col items-end gap-2">
+            {(effectiveStage === 'stage1' ||
+              effectiveStage === 'grace' ||
+              decision.classification === 'distraction') && (
               <div
                 role="status"
                 aria-live="polite"
-                className="rounded-xl border border-[var(--accent-amber)]/60 bg-[var(--bg-surface)] px-4 py-3 shadow-lg text-[var(--text-primary)]"
+                className="w-full max-w-[300px] rounded-xl border border-[var(--accent-amber)]/60 bg-[var(--bg-surface)] px-3.5 py-2.5 shadow-lg text-[var(--text-primary)]"
               >
                 <div className="flex items-center justify-between gap-2 text-xs text-[var(--accent-amber)] font-medium">
-                  <span className="flex items-center gap-1.5">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    <span>Pengingat Halus (Tahap 1)</span>
+                  <span className="truncate">
+                    {effectiveStage === 'stage1'
+                      ? 'Pengingat (Tahap 1)'
+                      : `Distraksi · ${escalation.graceRemainingSec}d`}
                   </span>
-                  <span className="text-[var(--text-muted)] font-normal">Tembus klik</span>
+                  <span className="text-[11px] font-mono text-[var(--text-muted)] shrink-0">
+                    {activeWindow.appName}
+                  </span>
                 </div>
-                <p className="mt-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+                <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
                   {decision.reminderMessage ||
-                    `Masih di ${activeWindow.appName}? Target sesi Anda: "${target}".`}
+                    `Kembali ke "${target || 'target fokus'}".`}
                 </p>
               </div>
             )}
 
             <div
               className={`${
-                standaloneWindow ? 'block' : 'hidden lg:block'
-              } rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-sm px-3.5 py-2.5 shadow-md text-[var(--text-primary)]`}
+                standaloneWindow ? 'inline-flex' : 'hidden lg:inline-flex'
+              } items-center gap-2.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-md text-[var(--text-primary)]`}
             >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-0">
-                  {pomodoroPhase !== 'focus' ? (
-                    <Coffee className="h-4 w-4 shrink-0 text-[var(--accent-focus)]" />
-                  ) : decision.classification === 'privacy' ? (
-                    <Lock className="h-4 w-4 shrink-0 text-[var(--accent-privacy)]" />
-                  ) : decision.classification === 'distraction' ? (
-                    <Clock className="h-4 w-4 shrink-0 text-[var(--accent-amber)]" />
-                  ) : (
-                    <Eye className="h-4 w-4 shrink-0 text-[var(--accent-focus)]" />
-                  )}
-
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
-                      <span className="truncate">
-                        {pomodoroPhase !== 'focus'
-                          ? 'Istirahat'
-                          : decision.classification === 'privacy'
-                          ? 'Privasi'
-                          : effectiveStage === 'grace'
-                          ? `Toleransi · ${escalation.graceRemainingSec}d`
-                          : decision.classification === 'distraction'
-                          ? 'Distraksi'
-                          : 'Fokus'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                      {activeWindow.appName} · {decision.layerBadge}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
-                    {formatClockTimer(pomodoroRemainingSec)}
-                  </span>
-                  {!standaloneWindow && onToggleVisible && (
-                    <button
-                      type="button"
-                      onClick={onToggleVisible}
-                      aria-label="Ciutkan Floating Overlay"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
+              <MascotAvatar mood={mascotMood} className="h-7 w-7 shrink-0" decorative={false} />
+              <span className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)] pr-0.5">
+                {formatClockTimer(pomodoroRemainingSec)}
+              </span>
+              {!standaloneWindow && onToggleVisible && (
+                <button
+                  type="button"
+                  onClick={onToggleVisible}
+                  aria-label="Ciutkan Floating Overlay"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
 
             {!standaloneWindow && (
@@ -324,11 +306,10 @@ export const FloatingOverlay: React.FC<FloatingOverlayProps> = ({
                   type="button"
                   onClick={onToggleVisible}
                   aria-label="Status Floating Overlay"
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 shadow-sm text-xs font-medium text-[var(--text-primary)] whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-sm text-xs font-medium text-[var(--text-primary)] whitespace-nowrap"
                 >
-                  <Eye className="h-3.5 w-3.5 text-[var(--accent-focus)]" />
-                  <span>{decision.layerBadge}</span>
-                  <span className="font-mono tabular-nums text-[var(--text-muted)]">
+                  <MascotAvatar mood={mascotMood} className="h-6 w-6" />
+                  <span className="font-mono tabular-nums text-[var(--text-primary)]">
                     {formatClockTimer(pomodoroRemainingSec)}
                   </span>
                 </button>

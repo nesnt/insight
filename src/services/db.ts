@@ -9,17 +9,11 @@ import type {
   TokenUsage,
   WorkSession,
 } from "../types/lensa";
-import {
-  DEFAULT_RULES,
-  DEFAULT_SETTINGS,
-  INITIAL_AGGREGATED_LOGS,
-  INITIAL_SAVED_SESSIONS,
-  INITIAL_WORK_SESSIONS,
-} from "../data/seed";
+import { DEFAULT_SETTINGS } from "../data/seed";
 import { CACHE_TTL_MS } from "../engine/funnel";
 import { isTauriRuntime } from "./tauriBridge";
 
-const LS_PREFIX = "lensa_fokus_v2_";
+const LS_PREFIX = "lensa_fokus_v3_";
 
 const LS_KEYS = {
   theme: `${LS_PREFIX}theme`,
@@ -145,30 +139,25 @@ async function getSqlite(): Promise<SqlDatabase> {
         );
       `);
 
-      // Seed default rules if empty
-      const ruleCnt = await db.select<Array<{ cnt: number }>>(
-        "SELECT COUNT(*) as cnt FROM rules"
-      );
-      if ((ruleCnt[0]?.cnt ?? 0) === 0) {
-        for (const r of DEFAULT_RULES) {
-          await db.execute(
-            "INSERT INTO rules (id, pattern, rule_type, note, created_at) VALUES ($1, $2, $3, $4, $5)",
-            [r.id, r.pattern, r.category, r.note ?? null, r.createdAt]
-          );
-        }
-      }
-
-      // Seed initial work sessions if empty
-      const wsCnt = await db.select<Array<{ cnt: number }>>(
-        "SELECT COUNT(*) as cnt FROM work_sessions"
-      );
-      if ((wsCnt[0]?.cnt ?? 0) === 0) {
-        for (const ws of INITIAL_WORK_SESSIONS) {
-          await db.execute(
-            "INSERT INTO work_sessions (id, title, description, tasks_json, created_at) VALUES ($1, $2, $3, $4, $5)",
-            [ws.id, ws.title, ws.description, JSON.stringify(ws.tasks), ws.createdAt]
-          );
-        }
+      // One-time clean slate reset so previously seeded demo data is cleared once.
+      const { load } = await import("@tauri-apps/plugin-store");
+      const store = await load("settings.json", { autoSave: true });
+      const didFreshStart = await store.get<boolean>("freshStartV3");
+      if (!didFreshStart) {
+        await db.execute("DELETE FROM rules");
+        await db.execute("DELETE FROM work_sessions");
+        await db.execute("DELETE FROM saved_sessions");
+        await db.execute("DELETE FROM aggregated_logs");
+        await db.execute("DELETE FROM ai_cache");
+        await store.set("activeWorkSessionId", "");
+        await store.set("tokenUsage", {
+          inputTokens: 0,
+          outputTokens: 0,
+          totalTokens: 0,
+          aiCalls: 0,
+        });
+        await store.set("freshStartV3", true);
+        await store.save();
       }
 
       return db;
@@ -306,11 +295,7 @@ export async function loadRules(): Promise<RuleItem[]> {
   }
 
   const stored = readJson<RuleItem[] | null>(LS_KEYS.rules, null);
-  if (!stored) {
-    writeJson(LS_KEYS.rules, DEFAULT_RULES);
-    return DEFAULT_RULES;
-  }
-  return stored;
+  return Array.isArray(stored) ? stored : [];
 }
 
 export async function upsertRule(rule: RuleItem): Promise<void> {
@@ -356,7 +341,6 @@ export async function loadWorkSessions(): Promise<WorkSession[]> {
         created_at: string;
       }>
     >("SELECT id, title, description, tasks_json, created_at FROM work_sessions ORDER BY created_at DESC");
-    if (rows.length === 0) return INITIAL_WORK_SESSIONS;
     return rows.map((r) => {
       let tasks: WorkSession["tasks"] = [];
       try {
@@ -375,11 +359,7 @@ export async function loadWorkSessions(): Promise<WorkSession[]> {
   }
 
   const stored = readJson<WorkSession[] | null>(LS_KEYS.workSessions, null);
-  if (!stored || !Array.isArray(stored) || stored.length === 0) {
-    writeJson(LS_KEYS.workSessions, INITIAL_WORK_SESSIONS);
-    return INITIAL_WORK_SESSIONS;
-  }
-  return stored;
+  return Array.isArray(stored) ? stored : [];
 }
 
 export async function saveWorkSessions(sessions: WorkSession[]): Promise<void> {
@@ -411,9 +391,9 @@ export async function loadActiveWorkSessionId(): Promise<string> {
     const { load } = await import("@tauri-apps/plugin-store");
     const store = await load("settings.json", { autoSave: true });
     const saved = await store.get<string>("activeWorkSessionId");
-    return saved || INITIAL_WORK_SESSIONS[0].id;
+    return saved || "";
   }
-  return readJson<string>(LS_KEYS.activeSessionId, INITIAL_WORK_SESSIONS[0].id);
+  return readJson<string>(LS_KEYS.activeSessionId, "");
 }
 
 export async function saveActiveWorkSessionId(sessionId: string): Promise<void> {
@@ -477,11 +457,7 @@ export async function loadSavedSessionRecords(): Promise<SessionRecord[]> {
   }
 
   const stored = readJson<SessionRecord[] | null>(LS_KEYS.savedSessions, null);
-  if (!stored) {
-    writeJson(LS_KEYS.savedSessions, INITIAL_SAVED_SESSIONS);
-    return INITIAL_SAVED_SESSIONS;
-  }
-  return stored;
+  return Array.isArray(stored) ? stored : [];
 }
 
 export async function insertSavedSessionRecord(record: SessionRecord): Promise<void> {
@@ -567,11 +543,7 @@ export async function loadAggregatedLogs(): Promise<AggregatedLogEntry[]> {
   }
 
   const stored = readJson<AggregatedLogEntry[] | null>(LS_KEYS.aggregatedLogs, null);
-  if (!stored) {
-    writeJson(LS_KEYS.aggregatedLogs, INITIAL_AGGREGATED_LOGS);
-    return INITIAL_AGGREGATED_LOGS;
-  }
-  return stored;
+  return Array.isArray(stored) ? stored : [];
 }
 
 export async function saveAggregatedLogs(logs: AggregatedLogEntry[]): Promise<void> {
@@ -607,9 +579,12 @@ export async function saveAggregatedLogs(logs: AggregatedLogEntry[]): Promise<vo
 }
 
 export async function loadTokenUsage(): Promise<TokenUsage> {
-  const defaultUsage: TokenUsage = isTauriRuntime()
-    ? { inputTokens: 0, outputTokens: 0, totalTokens: 0, aiCalls: 0 }
-    : { inputTokens: 336, outputTokens: 84, totalTokens: 420, aiCalls: 2 };
+  const defaultUsage: TokenUsage = {
+    inputTokens: 0,
+    outputTokens: 0,
+    totalTokens: 0,
+    aiCalls: 0,
+  };
 
   if (isTauriRuntime()) {
     const { load } = await import("@tauri-apps/plugin-store");

@@ -82,13 +82,20 @@ export async function focusMainDashboardWindow(): Promise<void> {
 
 export async function closeDistractingAppOnOs(
   processId: number,
-  appName: string
+  appName: string,
+  windowTitle?: string,
+  closeMode: "tab" | "window" = "tab"
 ): Promise<string> {
   if (!isTauriRuntime()) {
-    return `Simulasi Web: Aplikasi ${appName} (PID ${processId}) ditutup.`;
+    return `Simulasi Web: ${closeMode === "window" ? "Jendela" : "Tab"} ${appName} ("${windowTitle ?? ""}") ditutup.`;
   }
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<string>("close_distracting_app", { processId, appName });
+  return invoke<string>("close_distracting_app", {
+    processId,
+    appName,
+    windowTitle,
+    closeMode,
+  });
 }
 
 export async function corsSafeFetch(

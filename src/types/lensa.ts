@@ -127,6 +127,8 @@ export interface TokenUsage {
   aiCalls: number;
 }
 
+export type BrowserCloseMode = 'tab' | 'window';
+
 export interface AppSettings {
   gracePeriodSec: number;
   autoCloseDelaySec: number;
@@ -137,6 +139,7 @@ export interface AppSettings {
   enableLayer3Visual: boolean;
   enableStage3Border: boolean;
   enableStage3AutoClose: boolean;
+  browserCloseMode: BrowserCloseMode;
   aiProvider: AIProviderId;
   aiModel: string;
   apiKey: string;
