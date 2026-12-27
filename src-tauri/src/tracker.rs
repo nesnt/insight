@@ -98,22 +98,49 @@ fn is_protected_process(process_id: u64, app_name: &str) -> bool {
         return true;
     }
     let lower = app_name.trim().to_lowercase();
+    let base = lower.strip_suffix(".exe").unwrap_or(&lower);
     const PROTECTED: &[&str] = &[
         "explorer",
-        "explorer.exe",
         "svchost",
-        "svchost.exe",
         "csrss",
         "winlogon",
+        "wininit",
+        "smss",
         "dwm",
         "taskmgr",
         "lsass",
         "services",
         "system",
+        "sihost",
+        "ctfmon",
+        "fontdrvhost",
+        "audiodg",
+        "conhost",
+        "startmenuexperiencehost",
+        "shellexperiencehost",
+        "searchhost",
+        "searchapp",
+        "searchui",
+        "lockapp",
+        "textinputhost",
+        "runtimebroker",
+        "applicationframehost",
+        "windows shell experience host",
+        "windows start experience host",
         "focus-assistant",
+        "lensa-fokus",
         "lensa fokus",
     ];
-    PROTECTED.iter().any(|p| lower == *p || lower.contains("lensa fokus"))
+    PROTECTED.iter().any(|p| {
+        base == *p
+            || lower == *p
+            || lower.contains("lensa fokus")
+            || lower.contains("startmenuexperience")
+            || lower.contains("shellexperience")
+            || lower.contains("searchhost")
+            || lower.contains("searchapp")
+            || lower.contains("textinputhost")
+    })
 }
 
 fn is_browser_app(app_name: &str) -> bool {
@@ -163,6 +190,8 @@ public static class LfWin {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextLength(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
@@ -172,7 +201,16 @@ public static class LfWin {
     public const int SW_RESTORE = 9;
     public const byte VK_CONTROL = 0x11;
     public const byte VK_W = 0x57;
+    public const int VK_MENU = 0x12;
+    public const int VK_LWIN = 0x5B;
+    public const int VK_RWIN = 0x5C;
     public const uint KEYEVENTF_KEYUP = 0x0002;
+
+    public static bool IsSystemKeyHeld() {
+        return (GetAsyncKeyState(VK_MENU) & 0x8000) != 0
+            || (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0
+            || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
+    }
 
     public static string ReadTitle(IntPtr hWnd) {
         int len = GetWindowTextLength(hWnd);
@@ -219,11 +257,21 @@ if ($mode -eq "window") {
     exit 0
 }
 
+if ([LfWin]::IsSystemKeyHeld()) {
+    Write-Output "USER_BUSY"
+    exit 0
+}
+
 if ([LfWin]::IsIconic($hwnd)) {
     [void][LfWin]::ShowWindow($hwnd, [LfWin]::SW_RESTORE)
 }
 [void][LfWin]::SetForegroundWindow($hwnd)
 Start-Sleep -Milliseconds 120
+
+if ([LfWin]::IsSystemKeyHeld() -or [LfWin]::GetForegroundWindow() -ne $hwnd) {
+    Write-Output "NOT_FOREGROUND"
+    exit 0
+}
 
 $currentTitle = [LfWin]::ReadTitle($hwnd).Trim()
 $expLower = if ($null -eq $targetTitle) { "" } else { $targetTitle.Trim().ToLowerInvariant() }
@@ -269,6 +317,9 @@ Write-Output "CLOSED_TAB"
         )),
         "TITLE_CHANGED" => Err(format!(
             "Tab aktif di {app_name} sudah berubah, penutupan dibatalkan agar tidak salah tutup."
+        )),
+        "USER_BUSY" | "NOT_FOREGROUND" => Err(format!(
+            "Penutupan tab {app_name} ditunda karena fokus sistem (Start Menu / Alt+Tab) sedang aktif."
         )),
         _ => Err(format!(
             "Tab/jendela \"{window_title}\" di {app_name} tidak ditemukan (mungkin sudah ditutup)."

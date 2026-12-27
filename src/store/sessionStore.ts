@@ -20,6 +20,7 @@ import type {
 import { DEFAULT_SETTINGS, SIMULATOR_WINDOWS } from "../data/seed";
 import {
   buildWindowKey,
+  CACHE_TTL_MS,
   computeEscalationState,
   EscalationComputation,
   evaluateWindowContext,
@@ -125,6 +126,20 @@ function applyThemeToDom(theme: ThemeMode): void {
 
 const funnelCacheMap = new Map<string, FunnelCacheEntry>();
 const seenVisualHashesSet = new Set<string>();
+const MAX_FUNNEL_CACHE_ENTRIES = 200;
+
+function pruneFunnelCache(nowMs = Date.now()): void {
+  for (const [k, entry] of funnelCacheMap.entries()) {
+    if (nowMs - entry.cachedAtMs >= CACHE_TTL_MS) {
+      funnelCacheMap.delete(k);
+    }
+  }
+  while (funnelCacheMap.size > MAX_FUNNEL_CACHE_ENTRIES) {
+    const oldestKey = funnelCacheMap.keys().next().value;
+    if (oldestKey === undefined) break;
+    funnelCacheMap.delete(oldestKey);
+  }
+}
 let evaluationSeq = 0;
 let ticksSinceLogFlush = 0;
 let autoCloseAttemptKey: string | null = null;
@@ -789,6 +804,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       });
 
       if (seq !== evaluationSeq) return;
+      pruneFunnelCache();
 
       set((prev) => {
         let nextTokenUsage = prev.tokenUsage;
@@ -1282,6 +1298,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       const nextActiveId = activeWs?.id ?? "";
 
       funnelCacheMap.clear();
+      seenVisualHashesSet.clear();
       autoCloseAttemptKey = null;
       applyThemeToDom(nextTheme);
 

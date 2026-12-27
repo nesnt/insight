@@ -573,6 +573,9 @@ export async function saveAggregatedLogs(logs: AggregatedLogEntry[]): Promise<vo
         ]
       );
     }
+    await db.execute("DELETE FROM aggregated_logs WHERE sort_order >= $1", [
+      capped.length,
+    ]);
     return;
   }
   writeJson(LS_KEYS.aggregatedLogs, capped);
@@ -759,6 +762,9 @@ export async function replaceAllAggregatedLogs(logs: AggregatedLogEntry[]): Prom
         ]
       );
     }
+    await db.execute("DELETE FROM aggregated_logs WHERE sort_order >= $1", [
+      capped.length,
+    ]);
     return;
   }
   writeJson(LS_KEYS.aggregatedLogs, capped);

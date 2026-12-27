@@ -17,11 +17,17 @@ export function App() {
   const [minDelayDone, setMinDelayDone] = useState(role === "overlay");
 
   useEffect(() => {
+    let cancelled = false;
     let cleanup: (() => void) | undefined;
     void hydrate(role).then((fn) => {
-      cleanup = fn;
+      if (cancelled) {
+        fn();
+      } else {
+        cleanup = fn;
+      }
     });
     return () => {
+      cancelled = true;
       cleanup?.();
     };
   }, [hydrate, role]);

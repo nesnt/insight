@@ -109,6 +109,10 @@ export async function evaluateWindowWithBackendFunnel(params: {
 
     if (shouldEscalateToLayer3) {
       const shot = await captureScreenInRam();
+      if (seenVisualHashes.size >= 200 && !seenVisualHashes.has(shot.perceptualHash)) {
+        const oldest = seenVisualHashes.values().next().value;
+        if (oldest !== undefined) seenVisualHashes.delete(oldest);
+      }
       seenVisualHashes.add(shot.perceptualHash);
 
       if (shot.perceptualHash === lastRamScreenHash && lastRamVisualDecision) {
