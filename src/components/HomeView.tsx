@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { PixelProgressRing } from './PixelProgressRing';
+import { NumberInput } from './NumberInput';
 import {
   AppSettings,
   FunnelDecision,
@@ -110,21 +111,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [pomoSettingsOpen]);
-
-  const handleNumberChange = (
-    field: keyof AppSettings,
-    raw: string,
-    min: number,
-    max: number
-  ) => {
-    const parsed = Number.parseInt(raw, 10);
-    if (Number.isNaN(parsed)) {
-      onUpdateSettings({ [field]: min } as Partial<AppSettings>);
-      return;
-    }
-    const clamped = Math.min(max, Math.max(min, parsed));
-    onUpdateSettings({ [field]: clamped } as Partial<AppSettings>);
-  };
 
   const safeTotal = Math.max(1, pomodoroTotalSec);
   const elapsedRatio = Math.min(1, Math.max(0, 1 - pomodoroRemainingSec / safeTotal));
@@ -648,13 +634,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   Fokus (mnt)
                 </label>
-                <input
+                <NumberInput
                   id="quick-pomo-focus"
-                  type="number"
                   min={1}
                   max={120}
                   value={settings.pomodoroFocusMin}
-                  onChange={(e) => handleNumberChange('pomodoroFocusMin', e.target.value, 1, 120)}
+                  onCommit={(next) => onUpdateSettings({ pomodoroFocusMin: next })}
                   className="w-full rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-sm tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
                 />
               </div>
@@ -666,15 +651,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   Ist. Pendek (mnt)
                 </label>
-                <input
+                <NumberInput
                   id="quick-pomo-short"
-                  type="number"
                   min={1}
                   max={30}
                   value={settings.pomodoroShortBreakMin}
-                  onChange={(e) =>
-                    handleNumberChange('pomodoroShortBreakMin', e.target.value, 1, 30)
-                  }
+                  onCommit={(next) => onUpdateSettings({ pomodoroShortBreakMin: next })}
                   className="w-full rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-sm tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
                 />
               </div>
@@ -686,15 +668,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   Ist. Panjang (mnt)
                 </label>
-                <input
+                <NumberInput
                   id="quick-pomo-long"
-                  type="number"
                   min={1}
                   max={60}
                   value={settings.pomodoroLongBreakMin}
-                  onChange={(e) =>
-                    handleNumberChange('pomodoroLongBreakMin', e.target.value, 1, 60)
-                  }
+                  onCommit={(next) => onUpdateSettings({ pomodoroLongBreakMin: next })}
                   className="w-full rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-sm tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
                 />
               </div>
@@ -706,15 +685,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   Siklus
                 </label>
-                <input
+                <NumberInput
                   id="quick-pomo-cycles"
-                  type="number"
                   min={1}
                   max={10}
                   value={settings.pomodoroCyclesBeforeLongBreak}
-                  onChange={(e) =>
-                    handleNumberChange('pomodoroCyclesBeforeLongBreak', e.target.value, 1, 10)
-                  }
+                  onCommit={(next) => onUpdateSettings({ pomodoroCyclesBeforeLongBreak: next })}
                   className="w-full rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-sm tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
                 />
               </div>

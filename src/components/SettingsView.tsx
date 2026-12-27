@@ -22,6 +22,7 @@ import {
 import { AI_PROVIDER_MODELS } from '../data/seed';
 import { PROTECTED_WINDOWS_PROCESSES } from '../engine/funnel';
 import { testAiConnection } from '../services/aiClient';
+import { NumberInput } from './NumberInput';
 
 interface SettingsViewProps {
   activeSubTab: SettingsSubTab;
@@ -98,21 +99,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         detail: msg,
       });
     }
-  };
-
-  const handleNumberChange = (
-    field: keyof AppSettings,
-    raw: string,
-    min: number,
-    max: number
-  ) => {
-    const parsed = Number.parseInt(raw, 10);
-    if (Number.isNaN(parsed)) {
-      onUpdateSettings({ [field]: min } as Partial<AppSettings>);
-      return;
-    }
-    const clamped = Math.min(max, Math.max(min, parsed));
-    onUpdateSettings({ [field]: clamped } as Partial<AppSettings>);
   };
 
   const activeAllows = tempAllows.filter((entry) => entry.expiresAtMs > Date.now());
@@ -550,13 +536,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 >
                   Durasi Fase Fokus Kerja (menit)
                 </label>
-                <input
+                <NumberInput
                   id="input-pomo-focus"
-                  type="number"
                   min={1}
                   max={120}
                   value={settings.pomodoroFocusMin}
-                  onChange={(e) => handleNumberChange('pomodoroFocusMin', e.target.value, 1, 120)}
+                  onCommit={(next) => onUpdateSettings({ pomodoroFocusMin: next })}
                   className="w-full border-b border-[var(--border-hairline)] bg-transparent px-0.5 py-2 font-mono text-base font-medium tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
                 />
                 <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">Default: 25 menit</p>
@@ -569,15 +554,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 >
                   Durasi Istirahat Pendek (menit)
                 </label>
-                <input
+                <NumberInput
                   id="input-pomo-short"
-                  type="number"
                   min={1}
                   max={30}
                   value={settings.pomodoroShortBreakMin}
-                  onChange={(e) =>
-                    handleNumberChange('pomodoroShortBreakMin', e.target.value, 1, 30)
-                  }
+                  onCommit={(next) => onUpdateSettings({ pomodoroShortBreakMin: next })}
                   className="w-full border-b border-[var(--border-hairline)] bg-transparent px-0.5 py-2 font-mono text-base font-medium tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
                 />
                 <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">Default: 5 menit</p>
@@ -590,15 +572,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 >
                   Durasi Istirahat Panjang (menit)
                 </label>
-                <input
+                <NumberInput
                   id="input-pomo-long"
-                  type="number"
                   min={1}
                   max={60}
                   value={settings.pomodoroLongBreakMin}
-                  onChange={(e) =>
-                    handleNumberChange('pomodoroLongBreakMin', e.target.value, 1, 60)
-                  }
+                  onCommit={(next) => onUpdateSettings({ pomodoroLongBreakMin: next })}
                   className="w-full border-b border-[var(--border-hairline)] bg-transparent px-0.5 py-2 font-mono text-base font-medium tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
                 />
                 <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">Default: 15 menit</p>
@@ -611,15 +590,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 >
                   Siklus Sebelum Istirahat Panjang
                 </label>
-                <input
+                <NumberInput
                   id="input-pomo-cycles"
-                  type="number"
                   min={1}
                   max={10}
                   value={settings.pomodoroCyclesBeforeLongBreak}
-                  onChange={(e) =>
-                    handleNumberChange('pomodoroCyclesBeforeLongBreak', e.target.value, 1, 10)
-                  }
+                  onCommit={(next) => onUpdateSettings({ pomodoroCyclesBeforeLongBreak: next })}
                   className="w-full border-b border-[var(--border-hairline)] bg-transparent px-0.5 py-2 font-mono text-base font-medium tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
                 />
                 <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">Default: setiap 4 siklus</p>
@@ -685,13 +661,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     Masa Toleransi Distraksi (detik, mulai 0)
                   </label>
-                  <input
+                  <NumberInput
                     id="input-grace-period"
-                    type="number"
                     min={0}
                     max={600}
                     value={settings.gracePeriodSec}
-                    onChange={(e) => handleNumberChange('gracePeriodSec', e.target.value, 0, 600)}
+                    onCommit={(next) => onUpdateSettings({ gracePeriodSec: next })}
                     className="w-full border-b border-[var(--border-hairline)] bg-transparent px-0.5 py-2 font-mono text-base font-medium tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
                   />
                   <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
@@ -706,15 +681,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     Batas Waktu Auto-Close Aplikasi (detik, mulai 0)
                   </label>
-                  <input
+                  <NumberInput
                     id="input-autoclose-delay"
-                    type="number"
                     min={0}
                     max={3600}
                     value={settings.autoCloseDelaySec}
-                    onChange={(e) =>
-                      handleNumberChange('autoCloseDelaySec', e.target.value, 0, 3600)
-                    }
+                    onCommit={(next) => onUpdateSettings({ autoCloseDelaySec: next })}
                     className="w-full border-b border-[var(--border-hairline)] bg-transparent px-0.5 py-2 font-mono text-base font-medium tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
                   />
                   <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">

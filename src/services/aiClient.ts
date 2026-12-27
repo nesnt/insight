@@ -93,7 +93,7 @@ export async function evaluateWithAi(
     .join("\n");
 
   if (settings.aiProvider === "gemini") {
-    const model = (settings.aiModel.trim() || "gemini-2.5-flash").replace(
+    const model = (settings.aiModel.trim() || "gemini-flash-lite-latest").replace(
       /^models\//i,
       ""
     );
@@ -347,7 +347,7 @@ export async function testAiConnection(
 
   if (settings.aiProvider === "gemini") {
     const apiKey = settings.apiKey.trim();
-    const model = (settings.aiModel.trim() || "gemini-2.5-flash").replace(
+    const model = (settings.aiModel.trim() || "gemini-flash-lite-latest").replace(
       /^models\//i,
       ""
     );
