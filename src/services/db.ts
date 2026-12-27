@@ -680,3 +680,86 @@ export async function clearPersistentFunnelCache(): Promise<void> {
   }
   localStorage.removeItem(LS_KEYS.aiCache);
 }
+
+export async function replaceAllRules(rules: RuleItem[]): Promise<void> {
+  if (isTauriRuntime()) {
+    const db = await getSqlite();
+    await db.execute("DELETE FROM rules");
+    for (const r of rules) {
+      await db.execute(
+        "INSERT OR REPLACE INTO rules (id, pattern, rule_type, note, created_at) VALUES ($1, $2, $3, $4, $5)",
+        [r.id, r.pattern, r.category, r.note ?? null, r.createdAt]
+      );
+    }
+    return;
+  }
+  writeJson(LS_KEYS.rules, rules);
+}
+
+export async function replaceAllSavedSessions(records: SessionRecord[]): Promise<void> {
+  const capped = records.slice(0, 50);
+  if (isTauriRuntime()) {
+    const db = await getSqlite();
+    await db.execute("DELETE FROM saved_sessions");
+    const baseMs = Date.now();
+    for (let i = 0; i < capped.length; i++) {
+      const record = capped[i];
+      await db.execute(
+        `INSERT OR REPLACE INTO saved_sessions (
+          id, target, description, started_at, ended_at, focus_sec, distracted_sec, privacy_sec,
+          completed_cycles, completed_tasks, total_tasks, top_distractors_json, created_ms
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [
+          record.id,
+          record.target,
+          record.description ?? null,
+          record.startedAt,
+          record.endedAt,
+          record.focusSec,
+          record.distractedSec,
+          record.privacySec,
+          record.completedCycles,
+          record.completedTasks ?? null,
+          record.totalTasks ?? null,
+          JSON.stringify(record.topDistractors ?? []),
+          baseMs - i,
+        ]
+      );
+    }
+    return;
+  }
+  writeJson(LS_KEYS.savedSessions, capped);
+}
+
+export async function replaceAllAggregatedLogs(logs: AggregatedLogEntry[]): Promise<void> {
+  const capped = logs.slice(0, 80);
+  if (isTauriRuntime()) {
+    const db = await getSqlite();
+    await db.execute("DELETE FROM aggregated_logs");
+    for (let i = 0; i < capped.length; i++) {
+      const entry = capped[i];
+      await db.execute(
+        `INSERT OR REPLACE INTO aggregated_logs (
+          id, app_name, process_name, window_title, classification, layer_badge, layer_label,
+          reason, duration_sec, switch_count, last_seen_at, sort_order
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        [
+          entry.id,
+          entry.appName,
+          entry.processName,
+          entry.windowTitle,
+          entry.classification,
+          entry.layerBadge,
+          entry.layerLabel,
+          entry.reason,
+          entry.durationSec,
+          entry.switchCount,
+          entry.lastSeenAt,
+          i,
+        ]
+      );
+    }
+    return;
+  }
+  writeJson(LS_KEYS.aggregatedLogs, capped);
+}

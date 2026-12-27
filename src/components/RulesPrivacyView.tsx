@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   GripVertical,
@@ -24,6 +25,7 @@ const COLUMNS: Array<{
   id: RuleCategory;
   title: string;
   systemNote: string;
+  description: string;
   placeholder: string;
   accentClass: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -32,6 +34,8 @@ const COLUMNS: Array<{
     id: 'whitelist',
     title: 'Whitelist',
     systemNote: 'Langsung fokus · 0 ms',
+    description:
+      'Aplikasi atau judul jendela yang selalu dianggap Fokus tanpa memanggil AI (0 ms). Cocok untuk editor kode, terminal, atau dokumentasi kerja.',
     placeholder: 'Figma, Notion, docs.rs',
     accentClass: 'text-[var(--accent-focus)]',
     icon: ShieldCheck,
@@ -40,6 +44,8 @@ const COLUMNS: Array<{
     id: 'blacklist',
     title: 'Blacklist',
     systemNote: 'Langsung distraksi · L1',
+    description:
+      'Aplikasi atau situs yang selalu dianggap Distraksi secara instan di Layer 1. Langsung memicu hitungan toleransi, pengingat overlay, dan auto-close.',
     placeholder: 'Steam, TikTok, Shorts',
     accentClass: 'text-[var(--accent-terracotta)]',
     icon: ShieldOff,
@@ -48,6 +54,8 @@ const COLUMNS: Array<{
     id: 'privacy',
     title: 'Privasi',
     systemNote: 'Jeda sensor · tanpa AI',
+    description:
+      'Kata kunci sensitif (mis. OTP, Bank, Bitwarden, Incognito). Saat terdeteksi, sensor layar dijeda otomatis dan data tidak pernah dikirim ke AI.',
     placeholder: 'Incognito, OTP, Bank',
     accentClass: 'text-[var(--accent-privacy)]',
     icon: Lock,
@@ -70,6 +78,16 @@ export const RulesPrivacyView: React.FC<RulesPrivacyViewProps> = ({
 
   const [draggedRuleId, setDraggedRuleId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<RuleCategory | null>(null);
+  const [openInfoCol, setOpenInfoCol] = useState<RuleCategory | null>(null);
+
+  useEffect(() => {
+    if (!openInfoCol) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenInfoCol(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openInfoCol]);
 
   const openComposer = (col: RuleCategory) => {
     setComposerCol(col);
@@ -171,6 +189,7 @@ export const RulesPrivacyView: React.FC<RulesPrivacyViewProps> = ({
               data-testid={`kanban-col-${col.id}`}
               onDragOver={(e) => {
                 e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
                 if (dragOverCol !== col.id) setDragOverCol(col.id);
               }}
               onDragLeave={() => {
@@ -180,10 +199,10 @@ export const RulesPrivacyView: React.FC<RulesPrivacyViewProps> = ({
               className={`rounded-[6px] border transition-colors p-4 flex flex-col gap-3.5 ${
                 isDropActive
                   ? 'border-[var(--accent-focus)] bg-[var(--bg-subtle)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]'
               }`}
             >
-              <div className="pb-3 border-b border-[var(--border-hairline)] space-y-1.5">
+              <div className="pb-3 border-b border-[var(--border-hairline)] space-y-1.5 relative">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <Icon className={`h-4 w-4 shrink-0 ${col.accentClass}`} />
@@ -193,6 +212,17 @@ export const RulesPrivacyView: React.FC<RulesPrivacyViewProps> = ({
                     >
                       {col.title}
                     </h3>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenInfoCol((prev) => (prev === col.id ? null : col.id))
+                      }
+                      aria-label={`Deskripsi kolom ${col.title}`}
+                      aria-expanded={openInfoCol === col.id}
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors"
+                    >
+                      <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
                   </div>
                   <span className="font-mono text-xs tabular-nums text-[var(--text-muted)] shrink-0">
                     {totalInCol}
@@ -201,6 +231,22 @@ export const RulesPrivacyView: React.FC<RulesPrivacyViewProps> = ({
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                   {col.systemNote}
                 </p>
+                {openInfoCol === col.id && (
+                  <div
+                    role="note"
+                    className="mt-2 rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-xs text-[var(--text-secondary)] leading-relaxed shadow-sm flex items-start justify-between gap-2"
+                  >
+                    <p>{col.description}</p>
+                    <button
+                      type="button"
+                      onClick={() => setOpenInfoCol(null)}
+                      aria-label="Tutup deskripsi"
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2.5 min-h-[120px]">

@@ -97,6 +97,8 @@ export function Dashboard() {
     resetTokenUsage,
     revokeTempAllow,
     clearAllTempAllows,
+    exportAppData,
+    importAppData,
   } = useSessionStore();
 
   const activeSession = useMemo(
@@ -342,6 +344,8 @@ export function Dashboard() {
               onResetTokenUsage={resetTokenUsage}
               onRevokeTempAllow={revokeTempAllow}
               onClearAllTempAllows={clearAllTempAllows}
+              onExportData={exportAppData}
+              onImportData={importAppData}
             />
           )}
         </main>

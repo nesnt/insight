@@ -51,6 +51,9 @@ import {
   loadThemePreference,
   loadTokenUsage,
   loadWorkSessions,
+  replaceAllAggregatedLogs,
+  replaceAllRules,
+  replaceAllSavedSessions,
   saveActiveWorkSessionId,
   saveAggregatedLogs,
   saveAppSettings,
@@ -125,6 +128,19 @@ const seenVisualHashesSet = new Set<string>();
 let evaluationSeq = 0;
 let ticksSinceLogFlush = 0;
 let autoCloseAttemptKey: string | null = null;
+
+export interface AppBackupPayload {
+  version: number;
+  exportedAt: string;
+  theme: ThemeMode;
+  settings: AppSettings;
+  rules: RuleItem[];
+  workSessions: WorkSession[];
+  activeSessionId: string;
+  sessions: SessionRecord[];
+  logs: AggregatedLogEntry[];
+  tokenUsage: TokenUsage;
+}
 
 export interface SessionStoreState {
   isHydrated: boolean;
@@ -212,6 +228,8 @@ export interface SessionStoreState {
 
   tickOneSecond: () => Promise<void>;
   sendOverlayCommand: (cmd: OverlayCommand) => Promise<void>;
+  exportAppData: () => AppBackupPayload;
+  importAppData: (raw: unknown) => Promise<{ ok: boolean; message: string }>;
 }
 
 export function getDerivedActiveTarget(
@@ -1214,6 +1232,92 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
 
     sendOverlayCommand: async (cmd) => {
       await emitCrossWindow("lensa-fokus-overlay-cmd", cmd);
+    },
+
+    exportAppData: () => {
+      const s = get();
+      return {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        theme: s.theme,
+        settings: s.settings,
+        rules: s.rules,
+        workSessions: s.workSessions,
+        activeSessionId: s.activeSessionId,
+        sessions: s.sessions,
+        logs: s.logs,
+        tokenUsage: s.tokenUsage,
+      };
+    },
+
+    importAppData: async (raw) => {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return { ok: false, message: "Format file JSON tidak valid." };
+      }
+      const data = raw as Partial<AppBackupPayload>;
+      const nextTheme: ThemeMode = data.theme === "dark" ? "dark" : "light";
+      const nextSettings: AppSettings =
+        data.settings && typeof data.settings === "object"
+          ? { ...DEFAULT_SETTINGS, ...data.settings }
+          : get().settings;
+      const nextRules = Array.isArray(data.rules) ? data.rules : [];
+      const nextWorkSessions = Array.isArray(data.workSessions)
+        ? data.workSessions
+        : [];
+      const nextSessions = Array.isArray(data.sessions) ? data.sessions : [];
+      const nextLogs = Array.isArray(data.logs) ? data.logs : [];
+      const nextTokenUsage: TokenUsage =
+        data.tokenUsage && typeof data.tokenUsage === "object"
+          ? {
+              inputTokens: Number(data.tokenUsage.inputTokens) || 0,
+              outputTokens: Number(data.tokenUsage.outputTokens) || 0,
+              totalTokens: Number(data.tokenUsage.totalTokens) || 0,
+              aiCalls: Number(data.tokenUsage.aiCalls) || 0,
+            }
+          : { inputTokens: 0, outputTokens: 0, totalTokens: 0, aiCalls: 0 };
+
+      const candidateActiveId =
+        typeof data.activeSessionId === "string" ? data.activeSessionId : "";
+      const activeWs = getActiveWorkSession(nextWorkSessions, candidateActiveId);
+      const nextActiveId = activeWs?.id ?? "";
+
+      funnelCacheMap.clear();
+      autoCloseAttemptKey = null;
+      applyThemeToDom(nextTheme);
+
+      set({
+        theme: nextTheme,
+        settings: nextSettings,
+        rules: nextRules,
+        workSessions: nextWorkSessions,
+        activeSessionId: nextActiveId,
+        sessions: nextSessions,
+        logs: nextLogs,
+        tokenUsage: nextTokenUsage,
+        pomodoroRunning: false,
+        pomodoroRemainingSec: getPhaseDurationSec("focus", nextSettings),
+        stageOverride: null,
+        distractedStreakSec: 0,
+      });
+
+      await Promise.all([
+        saveThemePreference(nextTheme),
+        saveAppSettings(nextSettings),
+        replaceAllRules(nextRules),
+        saveWorkSessions(nextWorkSessions),
+        saveActiveWorkSessionId(nextActiveId),
+        replaceAllSavedSessions(nextSessions),
+        replaceAllAggregatedLogs(nextLogs),
+        saveTokenUsage(nextTokenUsage),
+        clearPersistentFunnelCache(),
+      ]);
+
+      await broadcastOverlaySnapshot();
+
+      return {
+        ok: true,
+        message: `Impor berhasil (${nextWorkSessions.length} sesi, ${nextRules.length} aturan, ${nextLogs.length} log).`,
+      };
     },
   };
 });

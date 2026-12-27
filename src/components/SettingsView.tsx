@@ -1,15 +1,17 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   Clock,
   Cpu,
+  Download,
   Eye,
   EyeOff,
   Loader2,
   RotateCcw,
   ShieldCheck,
   Trash2,
+  Upload,
   Wifi,
 } from 'lucide-react';
 import {
@@ -34,6 +36,8 @@ interface SettingsViewProps {
   onResetTokenUsage: () => void;
   onRevokeTempAllow: (key: string) => void;
   onClearAllTempAllows: () => void;
+  onExportData: () => unknown;
+  onImportData: (raw: unknown) => Promise<{ ok: boolean; message: string }>;
 }
 
 interface ConnectionTestState {
@@ -63,12 +67,54 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onResetTokenUsage,
   onRevokeTempAllow,
   onClearAllTempAllows,
+  onExportData,
+  onImportData,
 }) => {
   const [connTest, setConnTest] = useState<ConnectionTestState>({
     status: 'idle',
     message: '',
   });
   const [showApiKey, setShowApiKey] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleExportClick = () => {
+    try {
+      const payload = onExportData();
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `lensa-fokus-backup-${dateStr}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setBackupNotice({ ok: true, message: 'Backup JSON berhasil diekspor.' });
+    } catch {
+      setBackupNotice({ ok: false, message: 'Gagal mengekspor data.' });
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      const result = await onImportData(parsed);
+      setBackupNotice(result);
+    } catch {
+      setBackupNotice({ ok: false, message: 'File JSON tidak dapat dibaca.' });
+    }
+  };
 
   const providerConfig = AI_PROVIDER_MODELS[settings.aiProvider];
 
@@ -147,6 +193,47 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </button>
           );
         })}
+
+        <div className="pt-5 mt-5 border-t border-[var(--border-hairline)] space-y-2">
+          <p className="text-xs font-medium text-[var(--text-muted)]">Data Lokal</p>
+          <div className="grid grid-cols-2 lg:grid-cols-1 gap-2">
+            <button
+              type="button"
+              onClick={handleExportClick}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Export</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors whitespace-nowrap"
+            >
+              <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Import</span>
+            </button>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={(e) => void handleImportFile(e)}
+            className="sr-only"
+          />
+          {backupNotice && (
+            <p
+              role="status"
+              className={`text-[11px] leading-snug ${
+                backupNotice.ok
+                  ? 'text-[var(--accent-focus)]'
+                  : 'text-[var(--accent-terracotta)]'
+              }`}
+            >
+              {backupNotice.message}
+            </p>
+          )}
+        </div>
       </nav>
 
       {/* Active Submenu Panel */}
