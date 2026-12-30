@@ -689,6 +689,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
+            <div className="pt-5 border-t border-[var(--border-hairline)] flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-[var(--text-primary)]">
+                  Suara Notifikasi
+                </p>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  Mulai, selesai, pindah sesi, dan 10 detik terakhir.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.enableSoundNotifications ?? true}
+                aria-label="Aktifkan suara notifikasi"
+                onClick={() =>
+                  onUpdateSettings({
+                    enableSoundNotifications: !(settings.enableSoundNotifications ?? true),
+                  })
+                }
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)] ${
+                  settings.enableSoundNotifications ?? true
+                    ? 'bg-[var(--accent-focus)]'
+                    : 'bg-[var(--border-hairline)]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                    settings.enableSoundNotifications ?? true ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
             <div className="pt-5 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3 text-xs">
               <span className="text-[var(--text-muted)]">
                 Ringkasan ritme aktif:{' '}
@@ -831,6 +864,63 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </button>
                   </div>
                 ))}
+
+                {/* Local Camera Gaze Detection */}
+                <div className="py-4 space-y-3">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-[var(--text-primary)]">
+                        Deteksi Tatapan (Kamera Lokal)
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                        100% lokal di RAM (1 FPS, 320×240). Deteksi menunduk/menoleh saat fase fokus (mati saat istirahat/jeda).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.enableGazeDetection ?? false}
+                      aria-label="Aktifkan Deteksi Tatapan Kamera Lokal"
+                      onClick={() =>
+                        onUpdateSettings({
+                          enableGazeDetection: !(settings.enableGazeDetection ?? false),
+                        })
+                      }
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-focus)] ${
+                        settings.enableGazeDetection ?? false
+                          ? 'bg-[var(--accent-focus)]'
+                          : 'bg-[var(--border-hairline)]'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                          settings.enableGazeDetection ?? false ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {(settings.enableGazeDetection ?? false) && (
+                    <div className="flex items-center justify-between gap-4 pl-0 pt-1">
+                      <label
+                        htmlFor="input-gaze-tolerance"
+                        className="text-xs text-[var(--text-secondary)]"
+                      >
+                        Toleransi di luar layar (detik)
+                      </label>
+                      <NumberInput
+                        id="input-gaze-tolerance"
+                        min={3}
+                        max={120}
+                        value={settings.gazeAwayToleranceSec ?? 15}
+                        onCommit={(next) =>
+                          onUpdateSettings({ gazeAwayToleranceSec: next })
+                        }
+                        className="w-20 border-b border-[var(--border-hairline)] bg-transparent px-1 py-1 text-right font-mono text-sm tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-focus)]"
+                      />
+                    </div>
+                  )}
+                </div>
 
                 {/* Browser Auto-Close Target Mode */}
                 <div className="py-4 last:pb-0 flex flex-wrap items-center justify-between gap-4">

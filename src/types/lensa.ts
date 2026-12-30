@@ -129,6 +129,15 @@ export interface TokenUsage {
 
 export type BrowserCloseMode = 'tab' | 'window';
 
+export type GazeStatus =
+  | 'off'
+  | 'loading'
+  | 'focused'
+  | 'looking_down'
+  | 'looking_away'
+  | 'no_face'
+  | 'error';
+
 export interface AppSettings {
   gracePeriodSec: number;
   autoCloseDelaySec: number;
@@ -139,6 +148,9 @@ export interface AppSettings {
   enableLayer3Visual: boolean;
   enableStage3Border: boolean;
   enableStage3AutoClose: boolean;
+  enableSoundNotifications: boolean;
+  enableGazeDetection: boolean;
+  gazeAwayToleranceSec: number;
   browserCloseMode: BrowserCloseMode;
   aiProvider: AIProviderId;
   aiModel: string;

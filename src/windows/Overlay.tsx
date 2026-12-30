@@ -19,6 +19,8 @@ export function Overlay() {
     stageOverride,
     syncedEscalation,
     overlayVisible,
+    gazeStatus,
+    gazeAwayStreakSec,
     sendOverlayCommand,
   } = useSessionStore();
 
@@ -76,6 +78,9 @@ export function Overlay() {
         enableStage3Border={settings.enableStage3Border}
         enableStage3AutoClose={settings.enableStage3AutoClose}
         stageOverride={stageOverride}
+        gazeStatus={gazeStatus}
+        gazeAwayStreakSec={gazeAwayStreakSec}
+        gazeAwayToleranceSec={settings.gazeAwayToleranceSec ?? 15}
         onReturnToWork={() => void sendOverlayCommand({ type: "return_to_work" })}
         onAllowFor15Min={() => void sendOverlayCommand({ type: "allow_15m" })}
         onCloseDistractingApp={() => void sendOverlayCommand({ type: "close_app" })}

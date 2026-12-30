@@ -5,6 +5,7 @@ import type {
   EscalationStage,
   FunnelCacheEntry,
   FunnelDecision,
+  GazeStatus,
   PomodoroPhase,
   RuleCategory,
   RuleItem,
@@ -64,6 +65,7 @@ import {
   upsertRule,
 } from "../services/db";
 import { evaluateWindowWithBackendFunnel } from "../services/funnel";
+import { playNotificationSound } from "../services/sound";
 import {
   closeDistractingAppOnOs,
   emitCrossWindow,
@@ -87,6 +89,8 @@ export interface SyncedOverlaySnapshot {
   enableStage3AutoClose: boolean;
   stageOverride: EscalationStage | null;
   overlayVisible: boolean;
+  gazeStatus?: GazeStatus;
+  gazeAwayStreakSec?: number;
 }
 
 type OverlayCommand =
@@ -192,8 +196,12 @@ export interface SessionStoreState {
   syncedEscalation: EscalationComputation | null;
   isEvaluatingAi: boolean;
   tokenUsage: TokenUsage;
+  gazeStatus: GazeStatus;
+  gazeAwayStreakSec: number;
+  gazeError: string | null;
 
   hydrate: (role: "main" | "overlay") => Promise<() => void>;
+  setGazeState: (status: GazeStatus, error?: string | null) => void;
   setTheme: (theme: ThemeMode) => void;
   setActiveTab: (tab: TabId) => void;
   setSettingsSubTab: (subTab: SettingsSubTab) => void;
@@ -215,7 +223,7 @@ export interface SessionStoreState {
   deleteTaskInWorkSession: (sessionId: string, taskId: string) => void;
 
   togglePomodoro: () => void;
-  advancePomodoroPhase: () => void;
+  advancePomodoroPhase: (isAutoComplete?: boolean) => void;
   resetPomodoroPhase: () => void;
   selectPomodoroPhase: (phase: PomodoroPhase) => void;
 
@@ -334,6 +342,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       enableStage3AutoClose: s.settings.enableStage3AutoClose,
       stageOverride: s.stageOverride,
       overlayVisible: s.overlayVisible,
+      gazeStatus: s.gazeStatus,
+      gazeAwayStreakSec: s.gazeAwayStreakSec,
     };
     await emitCrossWindow("lensa-fokus-snapshot", snap);
   };
@@ -379,6 +389,23 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     syncedEscalation: null,
     isEvaluatingAi: false,
     tokenUsage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, aiCalls: 0 },
+    gazeStatus: "off",
+    gazeAwayStreakSec: 0,
+    gazeError: null,
+
+    setGazeState: (status, error = null) => {
+      const prev = get().gazeStatus;
+      set({
+        gazeStatus: status,
+        gazeError: error,
+        ...(status === "focused" || status === "off" || status === "loading" || status === "error"
+          ? { gazeAwayStreakSec: 0 }
+          : {}),
+      });
+      if (prev !== status) {
+        void broadcastOverlaySnapshot();
+      }
+    },
 
     hydrate: async (role) => {
       const cleanups: Array<() => void> = [];
@@ -450,6 +477,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
                 pomodoroRemainingSec: snap.pomodoroRemainingSec,
                 stageOverride: snap.stageOverride,
                 overlayVisible: snap.overlayVisible,
+                gazeStatus: snap.gazeStatus ?? "off",
+                gazeAwayStreakSec: snap.gazeAwayStreakSec ?? 0,
                 settings: {
                   ...get().settings,
                   enableStage3Border: snap.enableStage3Border,
@@ -581,8 +610,10 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
 
     selectActiveSession: (sessionId) => {
       const s = get();
+      if (s.activeSessionId === sessionId) return;
       const chosen = s.workSessions.find((item) => item.id === sessionId);
       if (!chosen) return;
+      playNotificationSound("switch", s.settings.enableSoundNotifications ?? true);
       funnelCacheMap.clear();
       set({
         activeSessionId: sessionId,
@@ -683,11 +714,15 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     },
 
     togglePomodoro: () => {
-      const nextRunning = !get().pomodoroRunning;
+      const s = get();
+      const nextRunning = !s.pomodoroRunning;
       set({
         pomodoroRunning: nextRunning,
         ...(nextRunning ? { sessionStartClock: getNowHHMM() } : {}),
       });
+      if (nextRunning) {
+        playNotificationSound("start", s.settings.enableSoundNotifications ?? true);
+      }
       if (nextRunning && isTauriRuntime()) {
         void (async () => {
           const osWin = await getActiveWindowFromOs();
@@ -703,8 +738,12 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       void broadcastOverlaySnapshot();
     },
 
-    advancePomodoroPhase: () => {
+    advancePomodoroPhase: (isAutoComplete = false) => {
       const s = get();
+      playNotificationSound(
+        isAutoComplete ? "complete" : "switch",
+        s.settings.enableSoundNotifications ?? true
+      );
       if (s.pomodoroPhase === "focus") {
         const nextCycles = s.completedCycles + 1;
         const isLong =
@@ -742,6 +781,9 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
 
     selectPomodoroPhase: (phase) => {
       const s = get();
+      if (s.pomodoroPhase !== phase) {
+        playNotificationSound("switch", s.settings.enableSoundNotifications ?? true);
+      }
       autoCloseAttemptKey = null;
       set({
         pomodoroPhase: phase,
@@ -1182,19 +1224,51 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       }
 
       if (s.pomodoroRemainingSec <= 1) {
-        get().advancePomodoroPhase();
+        get().advancePomodoroPhase(true);
         return;
+      }
+
+      const nextRemaining = s.pomodoroRemainingSec - 1;
+      if (nextRemaining >= 1 && nextRemaining <= 10) {
+        playNotificationSound(
+          "tick",
+          s.settings.enableSoundNotifications ?? true,
+          nextRemaining <= 3
+        );
       }
 
       let nextFocus = s.focusSec;
       let nextDistracted = s.distractedSec;
       let nextPrivacy = s.privacySec;
       let nextStreak = s.distractedStreakSec;
+      let nextGazeStreak = s.gazeAwayStreakSec;
+
+      const isGazeAway =
+        s.settings.enableGazeDetection &&
+        s.pomodoroPhase === "focus" &&
+        (s.gazeStatus === "looking_down" ||
+          s.gazeStatus === "looking_away" ||
+          s.gazeStatus === "no_face");
+
+      if (isGazeAway) {
+        nextGazeStreak += 1;
+        const tol = Math.max(1, s.settings.gazeAwayToleranceSec ?? 15);
+        if (nextGazeStreak === tol) {
+          playNotificationSound("switch", s.settings.enableSoundNotifications ?? true);
+        }
+      } else {
+        nextGazeStreak = 0;
+      }
+
+      const gazeDistracted =
+        isGazeAway && nextGazeStreak >= Math.max(1, s.settings.gazeAwayToleranceSec ?? 15);
 
       if (s.decision.classification === "privacy") {
         nextPrivacy += 1;
       } else if (s.pomodoroPhase === "focus") {
-        if (s.decision.classification === "focus") {
+        if (gazeDistracted) {
+          nextDistracted += 1;
+        } else if (s.decision.classification === "focus") {
           nextFocus += 1;
         } else if (s.decision.classification === "distraction") {
           nextDistracted += 1;
@@ -1217,6 +1291,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         distractedSec: nextDistracted,
         privacySec: nextPrivacy,
         distractedStreakSec: nextStreak,
+        gazeAwayStreakSec: nextGazeStreak,
         logs: nextLogs,
       });
 

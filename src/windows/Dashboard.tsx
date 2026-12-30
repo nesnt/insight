@@ -19,6 +19,7 @@ import { DailySummaryView } from "../components/DailySummaryView";
 import { SettingsView } from "../components/SettingsView";
 import { FloatingOverlay } from "../components/FloatingOverlay";
 import { MascotAvatar } from "../components/MascotAvatar";
+import { GazeMonitorController } from "../components/GazeMonitorController";
 
 const TAB_TITLES: Record<TabId, string> = {
   home: "Home",
@@ -99,6 +100,9 @@ export function Dashboard() {
     clearAllTempAllows,
     exportAppData,
     importAppData,
+    gazeStatus,
+    gazeAwayStreakSec,
+    gazeError,
   } = useSessionStore();
 
   const activeSession = useMemo(
@@ -259,7 +263,7 @@ export function Dashboard() {
               completedCycles={completedCycles}
               settings={settings}
               onTogglePomodoro={togglePomodoro}
-              onSkipPhase={advancePomodoroPhase}
+              onSkipPhase={() => advancePomodoroPhase(false)}
               onResetPhase={resetPomodoroPhase}
               onSelectPhase={selectPomodoroPhase}
               focusSec={focusSec}
@@ -271,6 +275,9 @@ export function Dashboard() {
               onOpenWorkSessions={() => setActiveTab("sessions")}
               onEnterFullscreen={handleEnterFullscreen}
               onUpdateSettings={updateSettings}
+              gazeStatus={gazeStatus}
+              gazeAwayStreakSec={gazeAwayStreakSec}
+              gazeError={gazeError}
             />
           )}
 
@@ -377,7 +384,7 @@ export function Dashboard() {
           completedCycles={completedCycles}
           settings={settings}
           onTogglePomodoro={togglePomodoro}
-          onSkipPhase={advancePomodoroPhase}
+          onSkipPhase={() => advancePomodoroPhase(false)}
           onResetPhase={resetPomodoroPhase}
           onSelectPhase={selectPomodoroPhase}
           focusSec={focusSec}
@@ -390,6 +397,9 @@ export function Dashboard() {
           onExitFullscreen={handleExitFullscreen}
         />
       )}
+
+      {/* Headless local camera gaze monitor (only active when toggled ON during focus) */}
+      <GazeMonitorController />
 
       {/* In-app Floating Overlay preview when running in web browser (Tauri desktop uses dedicated always-on-top OS overlay window) */}
       {!inTauri && !homeFullscreen && (
@@ -405,6 +415,9 @@ export function Dashboard() {
           enableStage3Border={settings.enableStage3Border}
           enableStage3AutoClose={settings.enableStage3AutoClose}
           stageOverride={stageOverride}
+          gazeStatus={gazeStatus}
+          gazeAwayStreakSec={gazeAwayStreakSec}
+          gazeAwayToleranceSec={settings.gazeAwayToleranceSec ?? 15}
           onReturnToWork={returnToWork}
           onAllowFor15Min={allowCurrentWindow15Min}
           onCloseDistractingApp={() => void closeDistractingApp()}

@@ -24,6 +24,7 @@ import { NumberInput } from './NumberInput';
 import {
   AppSettings,
   FunnelDecision,
+  GazeStatus,
   PomodoroPhase,
   WindowSample,
   WorkTaskItem,
@@ -58,6 +59,9 @@ interface HomeViewProps {
   onOpenWorkSessions: () => void;
   onEnterFullscreen: () => void;
   onUpdateSettings: (partial: Partial<AppSettings>) => void;
+  gazeStatus?: GazeStatus;
+  gazeAwayStreakSec?: number;
+  gazeError?: string | null;
 }
 
 const PHASE_LABELS: Record<PomodoroPhase, string> = {
@@ -94,6 +98,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenWorkSessions,
   onEnterFullscreen,
   onUpdateSettings,
+  gazeStatus = 'off',
+  gazeAwayStreakSec = 0,
+  gazeError = null,
 }) => {
   const [editingTarget, setEditingTarget] = useState(false);
   const [targetDraft, setTargetDraft] = useState(target);
@@ -165,6 +172,39 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   {completedCycles}/{settings.pomodoroCyclesBeforeLongBreak}
                 </span>
+                {(settings.enableGazeDetection ?? false) && (
+                  <span
+                    title={gazeError || undefined}
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium border ${
+                      gazeStatus === 'error'
+                        ? 'border-[var(--accent-terracotta)]/40 text-[var(--accent-terracotta)]'
+                        : gazeStatus === 'focused'
+                        ? 'border-[var(--accent-focus)]/40 text-[var(--accent-focus)]'
+                        : gazeStatus === 'looking_down' ||
+                          gazeStatus === 'looking_away' ||
+                          gazeStatus === 'no_face'
+                        ? 'border-[var(--accent-amber)]/50 text-[var(--accent-amber)]'
+                        : 'border-[var(--border-hairline)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    <Eye className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>
+                      {gazeStatus === 'loading'
+                        ? 'Kamera...'
+                        : gazeStatus === 'focused'
+                        ? 'Fokus'
+                        : gazeStatus === 'looking_down'
+                        ? `Menunduk ${gazeAwayStreakSec}d`
+                        : gazeStatus === 'looking_away'
+                        ? `Menoleh ${gazeAwayStreakSec}d`
+                        : gazeStatus === 'no_face'
+                        ? `Kosong ${gazeAwayStreakSec}d`
+                        : gazeStatus === 'error'
+                        ? 'Kamera err'
+                        : 'Siaga'}
+                    </span>
+                  </span>
+                )}
               </div>
 
               <button

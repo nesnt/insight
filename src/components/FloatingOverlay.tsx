@@ -9,6 +9,7 @@ import {
   ActivityClassification,
   EscalationStage,
   FunnelDecision,
+  GazeStatus,
   PomodoroPhase,
   WindowSample,
 } from '../types/lensa';
@@ -42,6 +43,9 @@ interface FloatingOverlayProps {
   enableStage3Border: boolean;
   enableStage3AutoClose: boolean;
   stageOverride: EscalationStage | null;
+  gazeStatus?: GazeStatus;
+  gazeAwayStreakSec?: number;
+  gazeAwayToleranceSec?: number;
   onReturnToWork: () => void;
   onAllowFor15Min: () => void;
   onCloseDistractingApp: () => void;
@@ -61,6 +65,9 @@ export const FloatingOverlay: React.FC<FloatingOverlayProps> = ({
   enableStage3Border,
   enableStage3AutoClose,
   stageOverride,
+  gazeStatus = 'off',
+  gazeAwayStreakSec = 0,
+  gazeAwayToleranceSec = 15,
   onReturnToWork,
   onAllowFor15Min,
   onCloseDistractingApp,
@@ -69,11 +76,15 @@ export const FloatingOverlay: React.FC<FloatingOverlayProps> = ({
   const effectiveStage: EscalationStage = stageOverride ?? escalation.stage;
   const isInteractiveCard = effectiveStage === 'stage2' || effectiveStage === 'stage3';
   const showTerracottaFrame = effectiveStage === 'stage3' && enableStage3Border;
-  const mascotMood = resolveMascotMood(
-    effectiveStage,
-    decision.classification,
-    pomodoroPhase
-  );
+  const isGazeDistracted =
+    pomodoroPhase === 'focus' &&
+    (gazeStatus === 'looking_down' ||
+      gazeStatus === 'looking_away' ||
+      gazeStatus === 'no_face') &&
+    gazeAwayStreakSec >= Math.max(1, gazeAwayToleranceSec);
+  const mascotMood = isGazeDistracted
+    ? 'shocked'
+    : resolveMascotMood(effectiveStage, decision.classification, pomodoroPhase);
 
   useEffect(() => {
     if (!isInteractiveCard) return;
@@ -256,7 +267,8 @@ export const FloatingOverlay: React.FC<FloatingOverlayProps> = ({
           <div className="flex flex-col items-end gap-2">
             {(effectiveStage === 'stage1' ||
               effectiveStage === 'grace' ||
-              decision.classification === 'distraction') && (
+              decision.classification === 'distraction' ||
+              isGazeDistracted) && (
               <div
                 role="status"
                 aria-live="polite"
@@ -264,17 +276,25 @@ export const FloatingOverlay: React.FC<FloatingOverlayProps> = ({
               >
                 <div className="flex items-center justify-between gap-2 text-xs text-[var(--accent-amber)] font-medium">
                   <span className="truncate">
-                    {effectiveStage === 'stage1'
+                    {isGazeDistracted
+                      ? `Tatapan · ${gazeAwayStreakSec}d`
+                      : effectiveStage === 'stage1'
                       ? 'Pengingat (Tahap 1)'
                       : `Distraksi · ${escalation.graceRemainingSec}d`}
                   </span>
                   <span className="text-[11px] font-mono text-[var(--text-muted)] shrink-0">
-                    {activeWindow.appName}
+                    {isGazeDistracted ? 'Kamera' : activeWindow.appName}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
-                  {decision.reminderMessage ||
-                    `Kembali ke "${target || 'target fokus'}".`}
+                  {isGazeDistracted
+                    ? gazeStatus === 'looking_down'
+                      ? 'Kepala menunduk (cek HP?). Kembali ke layar.'
+                      : gazeStatus === 'no_face'
+                      ? 'Wajah tidak terlihat di kamera.'
+                      : 'Tatapan menjauh dari layar.'
+                    : decision.reminderMessage ||
+                      `Kembali ke "${target || 'target fokus'}".`}
                 </p>
               </div>
             )}
